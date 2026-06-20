@@ -1,0 +1,666 @@
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'dart:convert';
+import '../models/history_item.dart';
+import '../services/storage_service.dart';
+import '../widgets/dictionary_dialog.dart';
+import '../widgets/translation_dialog.dart';
+
+class ReaderPage extends StatefulWidget {
+  final String url;
+  final String title;
+
+  const ReaderPage({
+    super.key,
+    required this.url,
+    required this.title,
+  });
+
+  @override
+  State<ReaderPage> createState() => _ReaderPageState();
+}
+
+class _ReaderPageState extends State<ReaderPage> {
+  late WebViewController _controller;
+  final _storage = StorageService();
+  bool _linkModeEnabled = true;
+  bool _isLoading = true;
+  double _progress = 0;
+  String _currentUrl = '';
+  String _currentTitle = '';
+  double _fontSize = 18.0;
+  double _lineHeight = 1.6;
+
+  static const String _jsInjection = r'''
+(function() {
+  if (window.__readerInjected__) return;
+  window.__readerInjected__ = true;
+
+  let selectionTimer = null;
+  let currentHighlight = null;
+  let longPressTimer = null;
+  let longPressTriggered = false;
+  let dialogCooldown = 0;
+
+  function removeHighlight() {
+    if (currentHighlight) {
+      var el = currentHighlight;
+      var parent = el.parentNode;
+      if (parent) {
+        var text = document.createTextNode(el.textContent);
+        parent.replaceChild(text, el);
+        parent.normalize();
+      }
+      currentHighlight = null;
+    }
+  }
+  window.__readerRemoveHighlight = removeHighlight;
+
+  function highlightText(textNode, startOffset, endOffset, bgColor, borderColor) {
+    removeHighlight();
+    var text = textNode.textContent;
+    var before = text.substring(0, startOffset);
+    var highlighted = text.substring(startOffset, endOffset);
+    var after = text.substring(endOffset);
+    var parent = textNode.parentNode;
+    if (!parent) return;
+
+    var frag = document.createDocumentFragment();
+    if (before) frag.appendChild(document.createTextNode(before));
+    var span = document.createElement('span');
+    span.style.backgroundColor = bgColor;
+    span.style.borderLeft = '3px solid ' + borderColor;
+    span.style.borderRight = '3px solid ' + borderColor;
+    span.style.paddingLeft = '2px';
+    span.style.paddingRight = '2px';
+    span.style.borderRadius = '2px';
+    span.textContent = highlighted;
+    frag.appendChild(span);
+    if (after) frag.appendChild(document.createTextNode(after));
+    parent.replaceChild(frag, textNode);
+    currentHighlight = span;
+  }
+
+  function getSelectionText() {
+    var sel = window.getSelection();
+    if (sel && sel.toString().trim().length > 0) {
+      return sel.toString().trim();
+    }
+    return '';
+  }
+
+  function getWordAtPoint(x, y) {
+    var range = document.caretRangeFromPoint(x, y);
+    if (!range) return null;
+    var textNode = range.startContainer;
+    if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return null;
+    var text = textNode.textContent || '';
+    var pos = range.startOffset;
+    var start = pos;
+    while (start > 0 && /[a-zA-Z'\-]/.test(text[start - 1])) start--;
+    var end = pos;
+    while (end < text.length && /[a-zA-Z'\-]/.test(text[end])) end++;
+    if (start >= end) return null;
+    var word = text.substring(start, end).replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
+    return word && word.length > 1 ? {word: word, node: textNode, start: start, end: end} : null;
+  }
+
+  function getSentenceAtPoint(x, y) {
+    var range = document.caretRangeFromPoint(x, y);
+    if (!range) return null;
+    var textNode = range.startContainer;
+    if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return null;
+    var text = textNode.textContent || '';
+    var pos = range.startOffset;
+    var start = pos;
+    while (start > 0 && !/[.!?\u3002\uff01\uff1f\n]/.test(text[start - 1])) start--;
+    var end = pos;
+    while (end < text.length && !/[.!?\u3002\uff01\uff1f\n]/.test(text[end])) end++;
+    if (end < text.length) end++;
+    var sentence = text.substring(start, end).trim();
+    return sentence && sentence.length > 2 ? {sentence: sentence, node: textNode, start: start, end: end} : null;
+  }
+
+  function sendWord(text) {
+    var now = Date.now();
+    if (now < dialogCooldown) return;
+    dialogCooldown = now + 800;
+    ReaderChannel.postMessage(JSON.stringify({type: 'word', text: text}));
+  }
+
+  function sendSentence(text) {
+    var now = Date.now();
+    if (now < dialogCooldown) return;
+    dialogCooldown = now + 800;
+    ReaderChannel.postMessage(JSON.stringify({type: 'sentence', text: text}));
+  }
+
+  document.addEventListener('click', function(e) {
+    if (!window.__linkModeEnabled__) {
+      var target = e.target;
+      var anchor = target.tagName === 'A' ? target : (target.closest ? target.closest('a') : null);
+      if (anchor) {
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
+      }
+    }
+  }, true);
+
+  document.addEventListener('click', function(e) {
+    if (window.__linkModeEnabled__) return;
+    if (longPressTriggered) return;
+    var selText = getSelectionText();
+    if (selText && selText.length > 0 && selText.length < 100) {
+      var cleaned = selText.replace(/\s+/g, ' ').trim();
+      var isSingleWord = /^[a-zA-Z'\-]+$/.test(cleaned);
+      if (isSingleWord) {
+        sendWord(cleaned);
+      } else {
+        sendSentence(cleaned);
+      }
+      return;
+    }
+    var result = getWordAtPoint(e.clientX, e.clientY);
+    if (result) {
+      highlightText(result.node, result.start, result.end, 'rgba(232, 141, 46, 0.25)', '#E88D2E');
+      sendWord(result.word);
+    }
+  });
+
+  document.addEventListener('contextmenu', function(e) {
+    if (window.__linkModeEnabled__) return;
+    e.preventDefault();
+    if (longPressTriggered) return;
+    var result = getSentenceAtPoint(e.clientX, e.clientY);
+    if (result) {
+      highlightText(result.node, result.start, result.end, 'rgba(52, 87, 213, 0.2)', '#E88D2E');
+      sendSentence(result.sentence);
+    }
+  });
+
+  document.addEventListener('touchstart', function(e) {
+    if (window.__linkModeEnabled__) return;
+    var touch = e.touches[0];
+    longPressTriggered = false;
+    longPressTimer = setTimeout(function() {
+      longPressTriggered = true;
+      var result = getSentenceAtPoint(touch.clientX, touch.clientY);
+      if (result) {
+        highlightText(result.node, result.start, result.end, 'rgba(52, 87, 213, 0.2)', '#E88D2E');
+        sendSentence(result.sentence);
+      } else {
+        var wordResult = getWordAtPoint(touch.clientX, touch.clientY);
+        if (wordResult) {
+          highlightText(wordResult.node, wordResult.start, wordResult.end, 'rgba(232, 141, 46, 0.25)', '#E88D2E');
+          sendWord(wordResult.word);
+        }
+      }
+    }, 500);
+  }, {passive: true});
+
+  document.addEventListener('touchend', function(e) {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    if (longPressTriggered) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+
+  document.addEventListener('touchmove', function(e) {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }, {passive: true});
+
+  document.addEventListener('selectionchange', function() {
+    if (window.__linkModeEnabled__) return;
+    if (longPressTriggered) return;
+    if (selectionTimer) clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(function() {
+      var selText = getSelectionText();
+      if (selText && selText.length > 0 && selText.length < 200) {
+        var cleaned = selText.replace(/\s+/g, ' ').trim();
+        var isSingleWord = /^[a-zA-Z'\-]+$/.test(cleaned);
+        if (isSingleWord) {
+          sendWord(cleaned);
+        } else {
+          sendSentence(cleaned);
+        }
+      }
+    }, 300);
+  });
+})();
+  ''';
+
+  @override
+  void initState() {
+    super.initState();
+    _currentUrl = widget.url;
+    _currentTitle = widget.title;
+    _loadFontSettings();
+    _initWebView();
+  }
+
+  Future<void> _loadFontSettings() async {
+    final fontSize = await _storage.getFontSize();
+    final lineHeight = await _storage.getLineHeight();
+    if (mounted) {
+      setState(() {
+        _fontSize = fontSize;
+        _lineHeight = lineHeight;
+      });
+      Future.delayed(const Duration(milliseconds: 300), _injectFontStyle);
+      Future.delayed(const Duration(milliseconds: 1200), _injectFontStyle);
+      Future.delayed(const Duration(milliseconds: 3000), _injectFontStyle);
+    }
+  }
+
+  Future<void> _initWebView() async {
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (p) {
+            if (mounted) {
+              setState(() {
+                _progress = p / 100;
+              });
+            }
+          },
+          onPageStarted: (url) {
+            if (mounted) {
+              setState(() {
+                _isLoading = true;
+                _currentUrl = url;
+              });
+            }
+          },
+          onPageFinished: (url) async {
+            await _injectJavaScript();
+            Future.delayed(const Duration(milliseconds: 300), _injectFontStyle);
+            Future.delayed(const Duration(milliseconds: 1000), _injectFontStyle);
+            Future.delayed(const Duration(milliseconds: 2500), _injectFontStyle);
+            // 获取页面标题
+            try {
+              final title = await _controller.getTitle();
+              if (title != null && title.isNotEmpty) {
+                _currentTitle = title;
+              }
+            } catch (_) {}
+            _recordHistory();
+            if (mounted) {
+              setState(() {
+                _isLoading = false;
+              });
+            }
+          },
+          onNavigationRequest: (request) {
+            if (!_linkModeEnabled) {
+              final uri = Uri.tryParse(request.url);
+              if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+                return NavigationDecision.prevent;
+              }
+            }
+            return NavigationDecision.navigate;
+          },
+          onUrlChange: (change) {
+            if (change.url != null) {
+              _currentUrl = change.url!;
+            }
+          },
+        ),
+      )
+      ..addJavaScriptChannel(
+        'ReaderChannel',
+        onMessageReceived: (msg) {
+          _handleJavaScriptMessage(msg.message);
+        },
+      )
+      ..loadRequest(Uri.parse(widget.url));
+  }
+
+  Future<void> _recordHistory() async {
+    try {
+      final item = HistoryItem(
+        id: 'h_${DateTime.now().millisecondsSinceEpoch}_${_currentUrl.hashCode}',
+        title: _currentTitle.isNotEmpty ? _currentTitle : _extractDomain(_currentUrl),
+        url: _currentUrl,
+        visitedAt: DateTime.now(),
+      );
+      await _storage.addHistory(item);
+    } catch (_) {}
+  }
+
+  String _extractDomain(String url) {
+    try {
+      final uri = Uri.parse(url);
+      return uri.host;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  Future<void> _injectJavaScript() async {
+    try {
+      await _controller.runJavaScript(_jsInjection);
+      await _controller.runJavaScript('window.__linkModeEnabled__ = $_linkModeEnabled;');
+      await _injectFontStyle();
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _injectFontStyle() async {
+    try {
+      final fontSizePx = _fontSize.toStringAsFixed(1);
+      final h1Px = (_fontSize * 1.6).toStringAsFixed(1);
+      final h2Px = (_fontSize * 1.4).toStringAsFixed(1);
+      final h3Px = (_fontSize * 1.25).toStringAsFixed(1);
+      final lineHeightStr = _lineHeight.toStringAsFixed(2);
+      final js = '''
+(function() {
+  var styleId = 'reader-font-style';
+  var existing = document.getElementById(styleId);
+  if (existing) existing.remove();
+  var style = document.createElement('style');
+  style.id = styleId;
+  style.textContent = '* { font-size: ' + $fontSizePx + 'px !important; line-height: ' + $lineHeightStr + ' !important; } ' +
+    'h1, h1 *, h1 > * { font-size: ' + $h1Px + 'px !important; } ' +
+    'h2, h2 *, h2 > * { font-size: ' + $h2Px + 'px !important; } ' +
+    'h3, h3 *, h3 > * { font-size: ' + $h3Px + 'px !important; } ';
+  (document.head || document.documentElement).appendChild(style);
+
+  var textElements = document.querySelectorAll('p, div, span, li, td, th, article, section, a, strong, em, b, i, blockquote, pre, code, small, label, button, input, textarea, option');
+  for (var i = 0; i < textElements.length; i++) {
+    var el = textElements[i];
+    try {
+      el.style.setProperty('font-size', ' ' + $fontSizePx + 'px', 'important');
+      el.style.setProperty('line-height', ' ' + $lineHeightStr, 'important');
+    } catch (e) {}
+  }
+  var h1s = document.querySelectorAll('h1, h1 *');
+  for (var i = 0; i < h1s.length; i++) {
+    try { h1s[i].style.setProperty('font-size', ' ' + $h1Px + 'px', 'important'); } catch (e) {}
+  }
+  var h2s = document.querySelectorAll('h2, h2 *');
+  for (var i = 0; i < h2s.length; i++) {
+    try { h2s[i].style.setProperty('font-size', ' ' + $h2Px + 'px', 'important'); } catch (e) {}
+  }
+  var h3s = document.querySelectorAll('h3, h3 *');
+  for (var i = 0; i < h3s.length; i++) {
+    try { h3s[i].style.setProperty('font-size', ' ' + $h3Px + 'px', 'important'); } catch (e) {}
+  }
+
+  if (window.__readerFontObserver__) {
+    try { window.__readerFontObserver__.disconnect(); } catch (e) {}
+  }
+  var obs = new MutationObserver(function(mutations) {
+    mutations.forEach(function(m) {
+      if (m.addedNodes) {
+        for (var j = 0; j < m.addedNodes.length; j++) {
+          var node = m.addedNodes[j];
+          if (node.nodeType === 1) {
+            try {
+              node.style.setProperty('font-size', ' ' + $fontSizePx + 'px', 'important');
+              node.style.setProperty('line-height', ' ' + $lineHeightStr, 'important');
+            } catch (e) {}
+          }
+        }
+      }
+    });
+  });
+  obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+  window.__readerFontObserver__ = obs;
+})();
+      ''';
+      await _controller.runJavaScript(js);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _updateLinkMode(bool enabled) async {
+    try {
+      await _controller.runJavaScript('window.__linkModeEnabled__ = $enabled;');
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _clearHighlight() async {
+    try {
+      await _controller.runJavaScript('''
+        (function() {
+          if (window.__readerRemoveHighlight) {
+            window.__readerRemoveHighlight();
+          }
+        })();
+      ''');
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  void _showFontSettings() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '阅读设置',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF1A1A2E)),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const SizedBox(width: 80, child: Text('字号', style: TextStyle(color: Color(0xFF3A3A4A)))),
+                    Expanded(
+                      child: Slider(
+                        value: _fontSize,
+                        min: 14,
+                        max: 30,
+                        divisions: 16,
+                        activeColor: const Color(0xFF3457D5),
+                        onChanged: (v) {
+                          setSheetState(() => _fontSize = v);
+                          setState(() {});
+                          _storage.saveFontSize(v);
+                          _injectFontStyle();
+                        },
+                      ),
+                    ),
+                    SizedBox(width: 40, child: Text('${_fontSize.round()}', textAlign: TextAlign.right)),
+                  ],
+                ),
+                Row(
+                  children: [
+                    const SizedBox(width: 80, child: Text('行距', style: TextStyle(color: Color(0xFF3A3A4A)))),
+                    Expanded(
+                      child: Slider(
+                        value: _lineHeight,
+                        min: 1.2,
+                        max: 2.6,
+                        divisions: 14,
+                        activeColor: const Color(0xFF3457D5),
+                        onChanged: (v) {
+                          setSheetState(() => _lineHeight = v);
+                          setState(() {});
+                          _storage.saveLineHeight(v);
+                          _injectFontStyle();
+                        },
+                      ),
+                    ),
+                    SizedBox(width: 40, child: Text('${_lineHeight.toStringAsFixed(1)}', textAlign: TextAlign.right)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _handleJavaScriptMessage(String message) {
+    try {
+      final Map<String, dynamic> data = jsonDecode(message) as Map<String, dynamic>;
+      final type = data['type'] as String;
+      final text = data['text'] as String;
+
+      if (type == 'word') {
+        showDialog(
+          context: context,
+          builder: (ctx) => DictionaryDialog(word: text),
+        ).then((_) => _clearHighlight());
+      } else if (type == 'sentence') {
+        showDialog(
+          context: context,
+          builder: (ctx) => TranslationDialog(text: text),
+        ).then((_) => _clearHighlight());
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 1,
+        scrolledUnderElevation: 1,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios, color: Colors.black87),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          _currentTitle.isNotEmpty ? _currentTitle : widget.title,
+          style: const TextStyle(color: Colors.black87, fontSize: 17),
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.format_size, color: Color(0xFF3457D5)),
+            tooltip: '字号',
+            onPressed: _showFontSettings,
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(3),
+          child: _isLoading
+              ? LinearProgressIndicator(
+                  value: _progress > 0 ? _progress : null,
+                  backgroundColor: Colors.transparent,
+                  valueColor: const AlwaysStoppedAnimation(Color(0xFF3457D5)),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ),
+      body: Stack(
+        children: [
+          WebViewWidget(controller: _controller),
+          // 左下角的链接/阅读切换按钮
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: GestureDetector(
+              onTap: () {
+                setState(() {
+                  _linkModeEnabled = !_linkModeEnabled;
+                });
+                _updateLinkMode(_linkModeEnabled);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _linkModeEnabled
+                      ? const Color(0xFFE8EEFC)
+                      : const Color(0xFFE88D2E).withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.15),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _linkModeEnabled ? Icons.link : Icons.menu_book,
+                      color: _linkModeEnabled
+                          ? const Color(0xFF3457D5)
+                          : Colors.white,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _linkModeEnabled ? '链接模式' : '阅读模式',
+                      style: TextStyle(
+                        color: _linkModeEnabled
+                            ? const Color(0xFF3457D5)
+                            : Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 阅读模式下的提示条
+          if (!_linkModeEnabled)
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade800.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  '单击单词查词典 · 长按句子翻译',
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

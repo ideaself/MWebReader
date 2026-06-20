@@ -1,0 +1,613 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import '../models/dictionary.dart';
+import '../services/storage_service.dart';
+import '../services/mdx_dictionary_service.dart';
+import '../services/dictionary_service.dart';
+import '../services/translation_service.dart';
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _storage = StorageService();
+  final _mdxService = MdxDictionaryService();
+  List<LocalDictionary> _dictionaries = [];
+  String? _defaultDictId;
+  bool _useLocalDict = false;
+  bool _isLoading = true;
+  
+  // Dictionary source
+  DictionarySource _dictSource = DictionarySource.freeDictionary;
+  
+  // Translation engine
+  TranslationEngine _transEngine = TranslationEngine.myMemory;
+  final _apiKeyController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  @override
+  void dispose() {
+    _apiKeyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSettings() async {
+    final dicts = await _storage.getDictionaries();
+    final defaultId = await _storage.getDefaultDictionaryId();
+    final useLocal = await _storage.getUseLocalDictionary();
+    final dictSource = await _storage.getDictionarySource();
+    final transEngine = await _storage.getTranslationEngine();
+    final apiKey = await _storage.getDeepSeekApiKey();
+    
+    if (mounted) {
+      setState(() {
+        _dictionaries = dicts;
+        _defaultDictId = defaultId;
+        _useLocalDict = useLocal;
+        _dictSource = dictSource;
+        _transEngine = transEngine;
+        _apiKeyController.text = apiKey ?? '';
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _addDictionary() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        allowMultiple: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+
+      // Find MDX file
+      String? mdxPath;
+      String? mddPath;
+
+      for (final file in result.files) {
+        if (file.path == null) continue;
+        final path = file.path!.toLowerCase();
+        if (path.endsWith('.mdx')) {
+          mdxPath = file.path!;
+        } else if (path.endsWith('.mdd')) {
+          mddPath = file.path!;
+        }
+      }
+
+      // If only one file selected and it's MDX, auto-detect MDD
+      if (mdxPath != null && mddPath == null) {
+        final autoMdd = mdxPath!.replaceAll('.mdx', '.mdd').replaceAll('.MDX', '.MDD');
+        if (await File(autoMdd).exists()) {
+          mddPath = autoMdd;
+        }
+      }
+
+      if (mdxPath == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('请选择 .mdx 格式的词典文件')),
+          );
+        }
+        return;
+      }
+
+      // Copy to app directory
+      final appDir = await getApplicationDocumentsDirectory();
+      final dictDir = Directory('${appDir.path}/dictionaries');
+      if (!await dictDir.exists()) {
+        await dictDir.create(recursive: true);
+      }
+
+      final mdxFileName = mdxPath.split('/').last;
+      final mdxDestPath = '${dictDir.path}/$mdxFileName';
+      await File(mdxPath).copy(mdxDestPath);
+
+      String? mddDestPath;
+      if (mddPath != null) {
+        final mddFileName = mddPath.split('/').last;
+        mddDestPath = '${dictDir.path}/$mddFileName';
+        await File(mddPath).copy(mddDestPath);
+      }
+
+      final dict = LocalDictionary(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        name: mdxFileName.replaceAll('.mdx', '').replaceAll('.MDX', ''),
+        filePath: mdxDestPath,
+        mddPath: mddDestPath,
+        addedAt: DateTime.now(),
+      );
+
+      await _storage.addDictionary(dict);
+
+      // If first dictionary, set as default
+      if (_dictionaries.isEmpty) {
+        await _storage.setDefaultDictionaryId(dict.id);
+        await _storage.setUseLocalDictionary(true);
+      }
+
+      await _loadSettings();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('词典添加成功')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('添加失败: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeDictionary(LocalDictionary dict) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('删除词典'),
+        content: Text('确定删除「${dict.name}」吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed ?? false) {
+      await _mdxService.closeDictionary(dict.id);
+      await _storage.removeDictionary(dict.id);
+
+      // Delete files
+      try {
+        await File(dict.filePath).delete();
+        if (dict.mddPath != null) {
+          await File(dict.mddPath!).delete();
+        }
+      } catch (_) {}
+
+      await _loadSettings();
+    }
+  }
+
+  Future<void> _setDefaultDictionary(String? id) async {
+    await _storage.setDefaultDictionaryId(id);
+    if (id != null) {
+      await _storage.setUseLocalDictionary(true);
+    }
+    await _loadSettings();
+  }
+
+  Future<void> _toggleUseLocal(bool value) async {
+    await _storage.setUseLocalDictionary(value);
+    await _loadSettings();
+  }
+
+  Future<void> _setDictionarySource(DictionarySource source) async {
+    await _storage.setDictionarySource(source);
+    setState(() {
+      _dictSource = source;
+    });
+  }
+
+  Future<void> _setTranslationEngine(TranslationEngine engine) async {
+    await _storage.setTranslationEngine(engine);
+    setState(() {
+      _transEngine = engine;
+    });
+  }
+
+  Future<void> _saveApiKey() async {
+    await _storage.setDeepSeekApiKey(_apiKeyController.text);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('API Key 已保存')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF9F9FB),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 1,
+        scrolledUnderElevation: 1,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios, color: Colors.black87),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: const Text(
+          '设置',
+          style: TextStyle(color: Colors.black87, fontSize: 17),
+        ),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              children: [
+                _buildSectionTitle('词典设置'),
+                _buildUseLocalToggle(),
+                const SizedBox(height: 8),
+                _buildDictionaryList(),
+                const SizedBox(height: 16),
+                _buildOnlineDictionarySource(),
+                const SizedBox(height: 24),
+                _buildSectionTitle('翻译设置'),
+                _buildTranslationEngineSelector(),
+                if (_transEngine == TranslationEngine.deepSeek) ...[
+                  const SizedBox(height: 12),
+                  _buildApiKeyInput(),
+                ],
+                const SizedBox(height: 24),
+                _buildSectionTitle('关于'),
+                _buildAboutTile(),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: Colors.black54,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUseLocalToggle() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SwitchListTile(
+        title: const Text('使用本地词典'),
+        subtitle: Text(
+          _useLocalDict ? '优先查询本地 MDX 词典' : '使用在线词典 API',
+          style: const TextStyle(fontSize: 13, color: Colors.black54),
+        ),
+        value: _useLocalDict,
+        onChanged: _dictionaries.isEmpty ? null : _toggleUseLocal,
+        activeColor: const Color(0xFF3457D5),
+      ),
+    );
+  }
+
+  Widget _buildDictionaryList() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          if (_dictionaries.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Icon(Icons.menu_book_outlined, size: 40, color: Colors.black26),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '暂无本地词典',
+                    style: TextStyle(color: Colors.black45),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '点击下方按钮添加 MDX 格式词典',
+                    style: TextStyle(color: Colors.black38, fontSize: 12),
+                  ),
+                ],
+              ),
+            )
+          else
+            ..._dictionaries.map((dict) => _buildDictionaryTile(dict)),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.add, color: Color(0xFF3457D5)),
+            title: const Text(
+              '添加词典',
+              style: TextStyle(color: Color(0xFF3457D5), fontWeight: FontWeight.w600),
+            ),
+            onTap: _addDictionary,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOnlineDictionarySource() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              '在线词典源',
+              style: TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
+          RadioListTile<DictionarySource>(
+            title: const Text('Free Dictionary (英英)'),
+            subtitle: const Text('dictionaryapi.dev', style: TextStyle(fontSize: 12)),
+            value: DictionarySource.freeDictionary,
+            groupValue: _dictSource,
+            onChanged: (v) => _setDictionarySource(v!),
+            activeColor: const Color(0xFF3457D5),
+          ),
+          RadioListTile<DictionarySource>(
+            title: const Text('Bing 词典 (英汉)'),
+            subtitle: const Text('cn.bing.com/dict - 支持中文释义', style: TextStyle(fontSize: 12)),
+            value: DictionarySource.bing,
+            groupValue: _dictSource,
+            onChanged: (v) => _setDictionarySource(v!),
+            activeColor: const Color(0xFF3457D5),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTranslationEngineSelector() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              '翻译引擎',
+              style: TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
+          RadioListTile<TranslationEngine>(
+            title: const Text('MyMemory'),
+            subtitle: const Text('免费，无需 API Key', style: TextStyle(fontSize: 12)),
+            value: TranslationEngine.myMemory,
+            groupValue: _transEngine,
+            onChanged: (v) => _setTranslationEngine(v!),
+            activeColor: const Color(0xFF3457D5),
+          ),
+          RadioListTile<TranslationEngine>(
+            title: const Text('Google Translate'),
+            subtitle: const Text('免费，有限额', style: TextStyle(fontSize: 12)),
+            value: TranslationEngine.google,
+            groupValue: _transEngine,
+            onChanged: (v) => _setTranslationEngine(v!),
+            activeColor: const Color(0xFF3457D5),
+          ),
+          RadioListTile<TranslationEngine>(
+            title: const Text('DeepSeek'),
+            subtitle: const Text('需要 API Key，更智能', style: TextStyle(fontSize: 12)),
+            value: TranslationEngine.deepSeek,
+            groupValue: _transEngine,
+            onChanged: (v) => _setTranslationEngine(v!),
+            activeColor: const Color(0xFF3457D5),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildApiKeyInput() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'DeepSeek API Key',
+            style: TextStyle(fontWeight: FontWeight.w500),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _apiKeyController,
+            decoration: InputDecoration(
+              hintText: 'sk-xxxxxxxxxxxxxxxx',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            ),
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _saveApiKey,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF3457D5),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text('保存 API Key'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDictionaryTile(LocalDictionary dict) {
+    final isDefault = dict.id == _defaultDictId;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: const Color(0xFF3457D5).withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.menu_book, color: Color(0xFF3457D5), size: 20),
+      ),
+      title: Text(
+        dict.name,
+        style: const TextStyle(fontWeight: FontWeight.w500),
+      ),
+      subtitle: Text(
+        dict.filePath.split('/').last,
+        style: const TextStyle(fontSize: 12, color: Colors.black45),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isDefault)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFF3457D5).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text(
+                '默认',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF3457D5),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, color: Colors.black54),
+            onSelected: (value) {
+              if (value == 'default') {
+                _setDefaultDictionary(dict.id);
+              } else if (value == 'remove') {
+                _removeDictionary(dict);
+              }
+            },
+            itemBuilder: (ctx) => [
+              if (!isDefault)
+                const PopupMenuItem(
+                  value: 'default',
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline, size: 20),
+                      SizedBox(width: 8),
+                      Text('设为默认'),
+                    ],
+                  ),
+                ),
+              const PopupMenuItem(
+                value: 'remove',
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_outline, size: 20, color: Colors.red),
+                    SizedBox(width: 8),
+                    Text('删除', style: TextStyle(color: Colors.red)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      onTap: () => _setDefaultDictionary(dict.id),
+    );
+  }
+
+  Widget _buildAboutTile() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: ListTile(
+        leading: const Icon(Icons.info_outline, color: Colors.black54),
+        title: const Text('关于网页角'),
+        subtitle: const Text('v1.2.0', style: TextStyle(fontSize: 12)),
+        onTap: () {
+          showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Text('关于'),
+              content: const Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('网页角 - 专注网页阅读与翻译学习工具'),
+                  SizedBox(height: 8),
+                  Text('支持功能：', style: TextStyle(fontWeight: FontWeight.w600)),
+                  Text('• 收藏网页'),
+                  Text('• 浏览历史记录'),
+                  Text('• 单击单词查词典'),
+                  Text('• 长按句子翻译'),
+                  Text('• 字号 / 行距调节'),
+                  Text('• 本地 MDX 词典支持'),
+                  SizedBox(height: 8),
+                  Text('在线词典：dictionaryapi.dev, Bing'),
+                  Text('翻译服务：MyMemory, Google Translate, DeepSeek'),
+                  Text('本地词典：MDX/MDD 格式'),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

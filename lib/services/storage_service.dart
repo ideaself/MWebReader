@@ -1,0 +1,250 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/bookmark.dart';
+import '../models/book.dart';
+import '../models/dictionary.dart';
+import '../models/history_item.dart';
+import '../services/dictionary_service.dart';
+import '../services/translation_service.dart';
+
+class StorageService {
+  static const String _bookmarksKey = 'bookmarks';
+  static const String _booksKey = 'books';
+  static const String _historyKey = 'history';
+  static const String _historyMaxKey = 'history_max_count';
+  static const String _dictionariesKey = 'dictionaries';
+  static const String _defaultDictionaryKey = 'default_dictionary_id';
+  static const String _useLocalDictKey = 'use_local_dictionary';
+  static const String _dictionarySourceKey = 'dictionary_source';
+  static const String _translationEngineKey = 'translation_engine';
+  static const String _deepSeekApiKeyKey = 'deepseek_api_key';
+  static const String _fontSizeKey = 'reader_font_size';
+  static const String _lineHeightKey = 'reader_line_height';
+
+  // Bookmarks
+  Future<List<Bookmark>> getBookmarks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_bookmarksKey);
+    if (json == null) return _getDefaultBookmarks();
+    return Bookmark.listFromJson(json);
+  }
+
+  Future<void> saveBookmarks(List<Bookmark> bookmarks) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_bookmarksKey, Bookmark.listToJson(bookmarks));
+  }
+
+  Future<void> addBookmark(Bookmark bookmark) async {
+    final bookmarks = await getBookmarks();
+    bookmarks.insert(0, bookmark);
+    await saveBookmarks(bookmarks);
+  }
+
+  Future<void> removeBookmark(String id) async {
+    final bookmarks = await getBookmarks();
+    bookmarks.removeWhere((b) => b.id == id);
+    await saveBookmarks(bookmarks);
+  }
+
+  // Books
+  Future<List<Book>> getBooks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_booksKey);
+    if (json == null) return [];
+    return Book.listFromJson(json);
+  }
+
+  Future<void> saveBooks(List<Book> books) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_booksKey, Book.listToJson(books));
+  }
+
+  Future<void> addBook(Book book) async {
+    final books = await getBooks();
+    books.insert(0, book);
+    await saveBooks(books);
+  }
+
+  Future<void> removeBook(String id) async {
+    final books = await getBooks();
+    books.removeWhere((b) => b.id == id);
+    await saveBooks(books);
+  }
+
+  Future<void> updateBook(Book book) async {
+    final books = await getBooks();
+    final index = books.indexWhere((b) => b.id == book.id);
+    if (index >= 0) {
+      books[index] = book;
+      await saveBooks(books);
+    }
+  }
+
+  // History
+  Future<List<HistoryItem>> getHistory({int max = 100}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_historyKey);
+    if (json == null) return [];
+    final list = HistoryItem.listFromJson(json);
+    return list.take(max).toList();
+  }
+
+  Future<void> _saveHistory(List<HistoryItem> history, {int max = 100}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final limited = history.take(max).toList();
+    await prefs.setString(_historyKey, HistoryItem.listToJson(limited));
+  }
+
+  Future<void> addHistory(HistoryItem item) async {
+    final history = await getHistory();
+    history.removeWhere((h) => h.url == item.url);
+    history.insert(0, item);
+    await _saveHistory(history);
+  }
+
+  Future<void> removeHistory(String id) async {
+    final history = await getHistory();
+    history.removeWhere((h) => h.id == id);
+    await _saveHistory(history);
+  }
+
+  Future<void> clearHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_historyKey);
+  }
+
+  // Dictionaries
+  Future<List<LocalDictionary>> getDictionaries() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_dictionariesKey);
+    if (json == null) return [];
+    return LocalDictionary.listFromJson(json);
+  }
+
+  Future<void> saveDictionaries(List<LocalDictionary> dicts) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_dictionariesKey, LocalDictionary.listToJson(dicts));
+  }
+
+  Future<void> addDictionary(LocalDictionary dict) async {
+    final dicts = await getDictionaries();
+    dicts.add(dict);
+    await saveDictionaries(dicts);
+  }
+
+  Future<void> removeDictionary(String id) async {
+    final dicts = await getDictionaries();
+    dicts.removeWhere((d) => d.id == id);
+    await saveDictionaries(dicts);
+    final defaultId = await getDefaultDictionaryId();
+    if (defaultId == id) {
+      await setDefaultDictionaryId(null);
+    }
+  }
+
+  Future<String?> getDefaultDictionaryId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_defaultDictionaryKey);
+  }
+
+  Future<void> setDefaultDictionaryId(String? id) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null) {
+      await prefs.remove(_defaultDictionaryKey);
+    } else {
+      await prefs.setString(_defaultDictionaryKey, id);
+    }
+  }
+
+  Future<bool> getUseLocalDictionary() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_useLocalDictKey) ?? false;
+  }
+
+  Future<void> setUseLocalDictionary(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_useLocalDictKey, value);
+  }
+
+  // Dictionary source
+  Future<DictionarySource> getDictionarySource() async {
+    final prefs = await SharedPreferences.getInstance();
+    final index = prefs.getInt(_dictionarySourceKey) ?? 0;
+    return DictionarySource.values[index.clamp(0, DictionarySource.values.length - 1)];
+  }
+
+  Future<void> setDictionarySource(DictionarySource source) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_dictionarySourceKey, source.index);
+  }
+
+  // Translation engine
+  Future<TranslationEngine> getTranslationEngine() async {
+    final prefs = await SharedPreferences.getInstance();
+    final index = prefs.getInt(_translationEngineKey) ?? 0;
+    return TranslationEngine.values[index.clamp(0, TranslationEngine.values.length - 1)];
+  }
+
+  Future<void> setTranslationEngine(TranslationEngine engine) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_translationEngineKey, engine.index);
+  }
+
+  // DeepSeek API Key
+  Future<String?> getDeepSeekApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_deepSeekApiKeyKey);
+  }
+
+  Future<void> setDeepSeekApiKey(String? apiKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (apiKey == null || apiKey.isEmpty) {
+      await prefs.remove(_deepSeekApiKeyKey);
+    } else {
+      await prefs.setString(_deepSeekApiKeyKey, apiKey);
+    }
+  }
+
+  // Font size & line height
+  Future<double> getFontSize({double defaultValue = 18.0}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble(_fontSizeKey) ?? defaultValue;
+  }
+
+  Future<void> saveFontSize(double fontSize) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_fontSizeKey, fontSize);
+  }
+
+  Future<double> getLineHeight({double defaultValue = 1.6}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble(_lineHeightKey) ?? defaultValue;
+  }
+
+  Future<void> saveLineHeight(double lineHeight) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_lineHeightKey, lineHeight);
+  }
+
+  List<Bookmark> _getDefaultBookmarks() {
+    return [
+      Bookmark(
+        id: 'bbc',
+        title: 'BBC',
+        url: 'https://www.bbc.com/news/world',
+        createdAt: DateTime.now(),
+      ),
+      Bookmark(
+        id: 'reuters',
+        title: 'Reuters',
+        url: 'https://www.reuters.com',
+        createdAt: DateTime.now(),
+      ),
+      Bookmark(
+        id: 'cnn',
+        title: 'CNN',
+        url: 'https://www.cnn.com/world',
+        createdAt: DateTime.now(),
+      ),
+    ];
+  }
+}
