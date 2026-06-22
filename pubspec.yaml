@@ -1,5 +1,5 @@
 name: web_reader_app
-description: "网页阅读与翻译学习 App"
+description: "阅界 - 网页阅读与翻译学习 App"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

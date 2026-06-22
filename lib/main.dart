@@ -12,7 +12,7 @@ class WebReaderApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '网页角',
+      title: '阅界',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,

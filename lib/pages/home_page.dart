@@ -205,7 +205,7 @@ class _HomePageState extends State<HomePage>
               child: Row(
                 children: [
                   const Text(
-                    '网页角',
+                    '阅界',
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w700,
