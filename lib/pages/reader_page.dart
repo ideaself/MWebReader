@@ -24,7 +24,7 @@ class _ReaderPageState extends State<ReaderPage> {
   late WebViewController _controller;
   final _storage = StorageService();
   bool _linkModeEnabled = true;
-  bool _selectEnabled = false;
+  bool _selectEnabled = true;
   bool _isLoading = true;
   double _progress = 0;
   String _currentUrl = '';
@@ -142,7 +142,6 @@ class _ReaderPageState extends State<ReaderPage> {
       var anchor = target.tagName === 'A' ? target : (target.closest ? target.closest('a') : null);
       if (anchor) {
         e.preventDefault();
-        e.stopPropagation();
         return false;
       }
     }
@@ -653,7 +652,7 @@ class _ReaderPageState extends State<ReaderPage> {
           // 底部两个开关按钮：跳转 + 选词
           Positioned(
             left: 12,
-            bottom: 12,
+            bottom: 32,
             child: Row(
               children: [
                 _buildToggleButton(
@@ -680,23 +679,6 @@ class _ReaderPageState extends State<ReaderPage> {
               ],
             ),
           ),
-          // 提示条
-          if (_selectEnabled)
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade800.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  '单击单词查词典 · 长按句子翻译',
-                  style: TextStyle(color: Colors.white, fontSize: 12),
-                ),
-              ),
-            ),
         ],
       ),
     );

@@ -187,7 +187,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
     return Dialog(
-      insetPadding: const EdgeInsets.only(left: 2, right: 2, top: 24, bottom: 24),
+      insetPadding: const EdgeInsets.only(left: 2, right: 2, top: 94, bottom: 24),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
