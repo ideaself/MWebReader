@@ -31,6 +31,7 @@ class _ReaderPageState extends State<ReaderPage> {
   String _currentTitle = '';
   double _fontSize = 18.0;
   double _lineHeight = 1.6;
+  bool _darkMode = false;
 
   static const String _jsInjection = r'''
 (function() {
@@ -242,27 +243,31 @@ class _ReaderPageState extends State<ReaderPage> {
     super.initState();
     _currentUrl = widget.url;
     _currentTitle = widget.title;
-    _loadFontSettings();
+    _loadSettings();
     _initWebView();
   }
 
-  Future<void> _loadFontSettings() async {
+  Future<void> _loadSettings() async {
     final fontSize = await _storage.getFontSize();
     final lineHeight = await _storage.getLineHeight();
+    final darkMode = await _storage.getDarkMode();
     if (mounted) {
       setState(() {
         _fontSize = fontSize;
         _lineHeight = lineHeight;
+        _darkMode = darkMode;
       });
-      Future.delayed(const Duration(milliseconds: 300), _injectFontStyle);
-      Future.delayed(const Duration(milliseconds: 1200), _injectFontStyle);
-      Future.delayed(const Duration(milliseconds: 3000), _injectFontStyle);
+      Future.delayed(const Duration(milliseconds: 300), _injectStyles);
+      Future.delayed(const Duration(milliseconds: 1200), _injectStyles);
+      Future.delayed(const Duration(milliseconds: 3000), _injectStyles);
     }
   }
 
   Future<void> _initWebView() async {
+    final bgColor = _darkMode ? const Color(0xFF1A1A2E) : Colors.white;
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(bgColor)
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (p) {
@@ -282,9 +287,9 @@ class _ReaderPageState extends State<ReaderPage> {
           },
           onPageFinished: (url) async {
             await _injectJavaScript();
-            Future.delayed(const Duration(milliseconds: 300), _injectFontStyle);
-            Future.delayed(const Duration(milliseconds: 1000), _injectFontStyle);
-            Future.delayed(const Duration(milliseconds: 2500), _injectFontStyle);
+            Future.delayed(const Duration(milliseconds: 300), _injectStyles);
+            Future.delayed(const Duration(milliseconds: 1000), _injectStyles);
+            Future.delayed(const Duration(milliseconds: 2500), _injectStyles);
             // 获取页面标题
             try {
               final title = await _controller.getTitle();
@@ -349,19 +354,40 @@ class _ReaderPageState extends State<ReaderPage> {
     try {
       await _controller.runJavaScript(_jsInjection);
       await _controller.runJavaScript('window.__jumpEnabled__ = $_linkModeEnabled; window.__selectEnabled__ = $_selectEnabled;');
-      await _injectFontStyle();
+      await _injectStyles();
     } catch (e) {
       // ignore
     }
   }
 
-  Future<void> _injectFontStyle() async {
+  Future<void> _injectStyles() async {
     try {
       final fontSizePx = _fontSize.toStringAsFixed(1);
       final h1Px = (_fontSize * 1.6).toStringAsFixed(1);
       final h2Px = (_fontSize * 1.4).toStringAsFixed(1);
       final h3Px = (_fontSize * 1.25).toStringAsFixed(1);
       final lineHeightStr = _lineHeight.toStringAsFixed(2);
+      
+      // Dark mode CSS injection
+      final darkCss = _darkMode
+          ? 'html,body{background-color:#1a1a2e!important;color:#e0e0e0!important;min-height:100%}*{color:#e0e0e0!important}a,a *{color:#64b5f6!important}h1,h2,h3,h4,h5,h6,h1 *,h2 *,h3 *{color:#fff!important}img{opacity:0.9}input,textarea,select{background-color:#2a2a3e!important;color:#e0e0e0!important;border-color:#444!important}'
+          : '';
+      final darkBg = _darkMode ? '#1a1a2e' : '';
+      
+      final darkJs = '(function(){'
+          'var id="reader-dark-style";'
+          'var old=document.getElementById(id);'
+          'if(old)old.remove();'
+          'var s=document.createElement("style");'
+          's.id=id;'
+          's.textContent="$darkCss";'
+          '(document.head||document.documentElement).appendChild(s);'
+          'document.documentElement.style.backgroundColor="$darkBg";'
+          'document.body.style.backgroundColor="$darkBg";'
+          '})()';
+      await _controller.runJavaScript(darkJs);
+      
+      // Font style CSS
       final js = '''
 (function() {
   var styleId = 'reader-font-style';
@@ -382,18 +408,6 @@ class _ReaderPageState extends State<ReaderPage> {
       el.style.setProperty('font-size', ' ' + $fontSizePx + 'px', 'important');
       el.style.setProperty('line-height', ' ' + $lineHeightStr, 'important');
     } catch (e) {}
-  }
-  var h1s = document.querySelectorAll('h1, h1 *');
-  for (var i = 0; i < h1s.length; i++) {
-    try { h1s[i].style.setProperty('font-size', ' ' + $h1Px + 'px', 'important'); } catch (e) {}
-  }
-  var h2s = document.querySelectorAll('h2, h2 *');
-  for (var i = 0; i < h2s.length; i++) {
-    try { h2s[i].style.setProperty('font-size', ' ' + $h2Px + 'px', 'important'); } catch (e) {}
-  }
-  var h3s = document.querySelectorAll('h3, h3 *');
-  for (var i = 0; i < h3s.length; i++) {
-    try { h3s[i].style.setProperty('font-size', ' ' + $h3Px + 'px', 'important'); } catch (e) {}
   }
 
   if (window.__readerFontObserver__) {
@@ -552,7 +566,7 @@ class _ReaderPageState extends State<ReaderPage> {
                           setSheetState(() => _fontSize = v);
                           setState(() {});
                           _storage.saveFontSize(v);
-                          _injectFontStyle();
+                          _injectStyles();
                         },
                       ),
                     ),
@@ -573,7 +587,7 @@ class _ReaderPageState extends State<ReaderPage> {
                           setSheetState(() => _lineHeight = v);
                           setState(() {});
                           _storage.saveLineHeight(v);
-                          _injectFontStyle();
+                          _injectStyles();
                         },
                       ),
                     ),
@@ -613,19 +627,22 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bgColor = _darkMode ? const Color(0xFF1A1A2E) : Colors.white;
+    final textColor = _darkMode ? Colors.white : Colors.black87;
+    
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: bgColor,
         elevation: 1,
         scrolledUnderElevation: 1,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black87),
+          icon: Icon(Icons.arrow_back_ios, color: textColor),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
           _currentTitle.isNotEmpty ? _currentTitle : widget.title,
-          style: const TextStyle(color: Colors.black87, fontSize: 17),
+          style: TextStyle(color: textColor, fontSize: 17),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [

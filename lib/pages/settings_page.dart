@@ -29,6 +29,9 @@ class _SettingsPageState extends State<SettingsPage> {
   // Translation engine
   TranslationEngine _transEngine = TranslationEngine.myMemory;
   final _apiKeyController = TextEditingController();
+  
+  // Dark mode
+  bool _darkMode = false;
 
   @override
   void initState() {
@@ -49,6 +52,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final dictSource = await _storage.getDictionarySource();
     final transEngine = await _storage.getTranslationEngine();
     final apiKey = await _storage.getDeepSeekApiKey();
+    final darkMode = await _storage.getDarkMode();
     
     if (mounted) {
       setState(() {
@@ -58,6 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _dictSource = dictSource;
         _transEngine = transEngine;
         _apiKeyController.text = apiKey ?? '';
+        _darkMode = darkMode;
         _isLoading = false;
       });
     }
@@ -243,6 +248,13 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _toggleDarkMode(bool value) async {
+    await _storage.setDarkMode(value);
+    setState(() {
+      _darkMode = value;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -265,6 +277,9 @@ class _SettingsPageState extends State<SettingsPage> {
           : ListView(
               padding: const EdgeInsets.symmetric(vertical: 16),
               children: [
+                _buildSectionTitle('外观'),
+                _buildDarkModeToggle(),
+                const SizedBox(height: 24),
                 _buildSectionTitle('词典设置'),
                 _buildUseLocalToggle(),
                 const SizedBox(height: 8),
@@ -295,6 +310,30 @@ class _SettingsPageState extends State<SettingsPage> {
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: Colors.black54,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDarkModeToggle() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SwitchListTile(
+        title: const Text('夜间模式'),
+        subtitle: const Text(
+          '深色背景，护眼阅读',
+          style: TextStyle(fontSize: 13, color: Colors.black54),
+        ),
+        value: _darkMode,
+        onChanged: _toggleDarkMode,
+        activeColor: const Color(0xFF3457D5),
+        secondary: Icon(
+          _darkMode ? Icons.dark_mode : Icons.light_mode,
+          color: _darkMode ? const Color(0xFFFFB74D) : Colors.grey,
         ),
       ),
     );

@@ -32,6 +32,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
   bool _hasLocal = false;
   bool _useLocal = true;
   String? _dictCss;
+  bool _darkMode = false;
 
   @override
   void initState() {
@@ -52,9 +53,11 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
     final dicts = await _storage.getDictionaries();
     final defaultId = await _storage.getDefaultDictionaryId();
     final hasDict = defaultId != null && dicts.isNotEmpty;
+    final darkMode = await _storage.getDarkMode();
     setState(() {
       _hasLocal = hasDict;
       _useLocal = hasDict && useLocalSetting;
+      _darkMode = darkMode;
     });
     await _fetch();
   }
@@ -246,6 +249,10 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
     final bottomViewPadding = MediaQuery.of(context).viewPadding.bottom;
+    final bgColor = _darkMode ? const Color(0xFF1A1A2E) : Colors.white;
+    final textColor = _darkMode ? Colors.white : Colors.black87;
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black45;
+    
     return Dialog(
       insetPadding: EdgeInsets.only(
         left: 2,
@@ -253,6 +260,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
         top: 0,
         bottom: -bottomViewPadding,
       ),
+      backgroundColor: bgColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -275,15 +283,17 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
                   child: TextField(
                     controller: _wordController,
                     focusNode: _focusNode,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
+                      color: textColor,
                     ),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       isDense: true,
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 4),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 4),
                       hintText: '输入单词...',
+                      hintStyle: TextStyle(color: subtitleColor),
                     ),
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => _fetch(),
@@ -328,7 +338,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
                     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                   ),
                 IconButton(
-                  icon: const Icon(Icons.close, size: 20),
+                  icon: Icon(Icons.close, size: 20, color: textColor),
                   onPressed: () => Navigator.of(context).pop(),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -348,7 +358,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
             else
               const SizedBox(height: 4),
 
-            const Divider(height: 1),
+            Divider(height: 1, color: _darkMode ? Colors.white24 : Colors.grey.shade300),
             const SizedBox(height: 8),
 
             if (_loading)
@@ -486,6 +496,9 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
   Widget _buildOnlineResult() {
     if (_onlineEntry == null) return const SizedBox.shrink();
     final entry = _onlineEntry!;
+    final meaningBg = _darkMode ? const Color(0xFF2A2A3E) : const Color(0xFFF5F7FF);
+    final definitionColor = _darkMode ? Colors.white70 : Colors.black87;
+    
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -495,8 +508,8 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
                 entry.phonetic,
-                style: const TextStyle(
-                  color: Colors.grey,
+                style: TextStyle(
+                  color: _darkMode ? Colors.white54 : Colors.grey,
                   fontSize: 14,
                   fontStyle: FontStyle.italic,
                 ),
@@ -508,7 +521,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF5F7FF),
+                color: meaningBg,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
@@ -530,11 +543,11 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('${i + 1}. ',
-                              style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                              style: TextStyle(color: _darkMode ? Colors.white38 : Colors.grey, fontSize: 13)),
                           Expanded(
                             child: Text(
                               meaning.definitions[i],
-                              style: const TextStyle(fontSize: 13, height: 1.4),
+                              style: TextStyle(fontSize: 13, height: 1.4, color: definitionColor),
                             ),
                           ),
                         ],
@@ -544,8 +557,8 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
                     const SizedBox(height: 6),
                     Text(
                       '"${meaning.examples.first}"',
-                      style: const TextStyle(
-                        color: Colors.grey,
+                      style: TextStyle(
+                        color: _darkMode ? Colors.white38 : Colors.grey,
                         fontStyle: FontStyle.italic,
                         fontSize: 12,
                       ),
@@ -610,6 +623,10 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
     html = html.replaceAll(RegExp(r'<script[^>]*/?\s*>', caseSensitive: false), '');
     html = html.trim();
 
+    final bgColor = _darkMode ? '#1a1a2e' : '#ffffff';
+    final textColor = _darkMode ? '#e0e0e0' : '#333';
+    final textLight = _darkMode ? '#aaaaaa' : '#666';
+
     // 使用词典自带的 CSS 文件（如 oald10.css）
     if (_dictCss != null && _dictCss!.isNotEmpty) {
       return '''<!DOCTYPE html>
@@ -620,7 +637,7 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
 <link rel="stylesheet" type="text/css" href="oald10.css">
 <style>
 $_dictCss
-body { margin: 0; padding: 10px 12px; }
+body { margin: 0; padding: 10px 12px; background-color: $bgColor; color: $textColor; }
 img { max-width: 100%; height: auto; }
 </style>
 </head>
@@ -645,10 +662,10 @@ $html
 :root {
   --accent: #3457D5;
   --accent-light: rgba(52,87,213,0.08);
-  --text: #333;
-  --text-light: #666;
-  --bg-phonetic: #f0f4ff;
-  --border: #e0e0e0;
+  --text: $textColor;
+  --text-light: $textLight;
+  --bg-phonetic: ${_darkMode ? '#2a2a3e' : '#f0f4ff'};
+  --border: ${_darkMode ? '#444' : '#e0e0e0'};
 }
 * { box-sizing: border-box; }
 body {
@@ -658,6 +675,7 @@ body {
   font-size: 14px;
   line-height: 1.65;
   color: var(--text);
+  background-color: $bgColor;
   word-wrap: break-word;
   overflow-wrap: break-word;
   -webkit-text-size-adjust: 100%;
@@ -921,6 +939,9 @@ body {
   Widget _buildLocalResult() {
     if (_localResult == null) return const SizedBox.shrink();
     final result = _localResult!;
+    final containerBg = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    final containerBorder = _darkMode ? Colors.white24 : Colors.grey.shade200;
+    final matchColor = _darkMode ? Colors.white54 : Colors.black45;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -930,9 +951,9 @@ body {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
               '匹配: ${result.matchedWord}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
-                color: Colors.black45,
+                color: matchColor,
               ),
             ),
           ),
@@ -940,16 +961,16 @@ body {
           child: Container(
             width: double.infinity,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: containerBg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.grey.shade200),
+              border: Border.all(color: containerBorder),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: WebViewWidget(
                 controller: WebViewController()
                   ..setJavaScriptMode(JavaScriptMode.unrestricted)
-                  ..setBackgroundColor(Colors.white)
+                  ..setBackgroundColor(containerBg)
                   ..setNavigationDelegate(NavigationDelegate(
                     onNavigationRequest: (request) {
                       if (request.url.startsWith('http')) {

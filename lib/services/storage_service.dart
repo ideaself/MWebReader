@@ -21,6 +21,7 @@ class StorageService {
   static const String _fontSizeKey = 'reader_font_size';
   static const String _lineHeightKey = 'reader_line_height';
   static const String _vocabularyKey = 'vocabulary';
+  static const String _darkModeKey = 'dark_mode';
 
   // Bookmarks
   Future<List<Bookmark>> getBookmarks() async {
@@ -259,6 +260,17 @@ class StorageService {
   Future<void> saveLineHeight(double lineHeight) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_lineHeightKey, lineHeight);
+  }
+
+  // Dark mode
+  Future<bool> getDarkMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_darkModeKey) ?? false;
+  }
+
+  Future<void> setDarkMode(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_darkModeKey, value);
   }
 
   List<Bookmark> _getDefaultBookmarks() {

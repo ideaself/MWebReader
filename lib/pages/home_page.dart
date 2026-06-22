@@ -26,6 +26,7 @@ class _HomePageState extends State<HomePage>
   bool _isLoadingBookmarks = true;
   bool _isLoadingHistory = true;
   bool _isLoadingVocabulary = true;
+  bool _darkMode = false;
 
   @override
   void initState() {
@@ -36,6 +37,16 @@ class _HomePageState extends State<HomePage>
     _loadBookmarks();
     _loadHistory();
     _loadVocabulary();
+    _loadDarkMode();
+  }
+
+  Future<void> _loadDarkMode() async {
+    final darkMode = await _storage.getDarkMode();
+    if (mounted) {
+      setState(() {
+        _darkMode = darkMode;
+      });
+    }
   }
 
   void _onTabChanged() {
@@ -54,6 +65,7 @@ class _HomePageState extends State<HomePage>
       _loadBookmarks();
       _loadHistory();
       _loadVocabulary();
+      _loadDarkMode();
     }
   }
 
@@ -222,8 +234,12 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    final bgColor = _darkMode ? const Color(0xFF1A1A2E) : const Color(0xFFF9F9FB);
+    final textColor = _darkMode ? Colors.white : const Color(0xFF1A1A2E);
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
+    
     return Scaffold(
-      backgroundColor: const Color(0xFFF9F9FB),
+      backgroundColor: bgColor,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -232,18 +248,18 @@ class _HomePageState extends State<HomePage>
               padding: const EdgeInsets.fromLTRB(20, 20, 16, 12),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     '阅界',
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1A1A2E),
+                      color: textColor,
                       letterSpacing: 0.5,
                     ),
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.settings_outlined, size: 26, color: Color(0xFF1A1A2E)),
+                    icon: Icon(Icons.settings_outlined, size: 26, color: textColor),
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(builder: (ctx) => const SettingsPage()),
@@ -251,7 +267,7 @@ class _HomePageState extends State<HomePage>
                     },
                   ),
                   IconButton(
-                    icon: const Icon(Icons.info_outline, size: 26, color: Color(0xFF1A1A2E)),
+                    icon: Icon(Icons.info_outline, size: 26, color: textColor),
                     onPressed: _showTips,
                   ),
                 ],
@@ -263,7 +279,7 @@ class _HomePageState extends State<HomePage>
               indicatorWeight: 3,
               indicatorSize: TabBarIndicatorSize.label,
               labelColor: const Color(0xFF3457D5),
-              unselectedLabelColor: Colors.black54,
+              unselectedLabelColor: subtitleColor,
               labelStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
               tabs: const [
                 Tab(text: '收藏'),
@@ -388,6 +404,9 @@ class _HomePageState extends State<HomePage>
 
   Widget _buildBookmarkTile(Bookmark bookmark) {
     final domain = _extractDomain(bookmark.url);
+    final titleColor = _darkMode ? Colors.white : const Color(0xFF1A1A2E);
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black45;
+    
     return ListTile(
       key: ValueKey(bookmark.id),
       contentPadding: const EdgeInsets.symmetric(vertical: 4),
@@ -421,15 +440,15 @@ class _HomePageState extends State<HomePage>
       ),
       title: Text(
         bookmark.title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w500,
-          color: Color(0xFF1A1A2E),
+          color: titleColor,
         ),
       ),
       subtitle: Text(
         bookmark.url,
-        style: const TextStyle(fontSize: 12, color: Colors.black45),
+        style: TextStyle(fontSize: 12, color: subtitleColor),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
