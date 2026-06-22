@@ -24,6 +24,7 @@ class _ReaderPageState extends State<ReaderPage> {
   late WebViewController _controller;
   final _storage = StorageService();
   bool _linkModeEnabled = true;
+  bool _selectEnabled = false;
   bool _isLoading = true;
   double _progress = 0;
   String _currentUrl = '';
@@ -136,7 +137,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   document.addEventListener('click', function(e) {
-    if (!window.__linkModeEnabled__) {
+    if (!window.__jumpEnabled__) {
       var target = e.target;
       var anchor = target.tagName === 'A' ? target : (target.closest ? target.closest('a') : null);
       if (anchor) {
@@ -148,7 +149,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }, true);
 
   document.addEventListener('click', function(e) {
-    if (window.__linkModeEnabled__) return;
+    if (!window.__selectEnabled__) return;
     if (longPressTriggered) return;
     var selText = getSelectionText();
     if (selText && selText.length > 0 && selText.length < 100) {
@@ -169,7 +170,7 @@ class _ReaderPageState extends State<ReaderPage> {
   });
 
   document.addEventListener('contextmenu', function(e) {
-    if (window.__linkModeEnabled__) return;
+    if (!window.__selectEnabled__) return;
     e.preventDefault();
     if (longPressTriggered) return;
     var result = getSentenceAtPoint(e.clientX, e.clientY);
@@ -180,7 +181,7 @@ class _ReaderPageState extends State<ReaderPage> {
   });
 
   document.addEventListener('touchstart', function(e) {
-    if (window.__linkModeEnabled__) return;
+    if (!window.__selectEnabled__) return;
     var touch = e.touches[0];
     longPressTriggered = false;
     longPressTimer = setTimeout(function() {
@@ -218,7 +219,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }, {passive: true});
 
   document.addEventListener('selectionchange', function() {
-    if (window.__linkModeEnabled__) return;
+    if (!window.__selectEnabled__) return;
     if (longPressTriggered) return;
     if (selectionTimer) clearTimeout(selectionTimer);
     selectionTimer = setTimeout(function() {
@@ -348,7 +349,7 @@ class _ReaderPageState extends State<ReaderPage> {
   Future<void> _injectJavaScript() async {
     try {
       await _controller.runJavaScript(_jsInjection);
-      await _controller.runJavaScript('window.__linkModeEnabled__ = $_linkModeEnabled;');
+      await _controller.runJavaScript('window.__jumpEnabled__ = $_linkModeEnabled; window.__selectEnabled__ = $_selectEnabled;');
       await _injectFontStyle();
     } catch (e) {
       // ignore
@@ -426,7 +427,15 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Future<void> _updateLinkMode(bool enabled) async {
     try {
-      await _controller.runJavaScript('window.__linkModeEnabled__ = $enabled;');
+      await _controller.runJavaScript('window.__jumpEnabled__ = $enabled; window.__selectEnabled__ = $_selectEnabled;');
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _updateSelectMode(bool enabled) async {
+    try {
+      await _controller.runJavaScript('window.__jumpEnabled__ = $_linkModeEnabled; window.__selectEnabled__ = $enabled;');
     } catch (e) {
       // ignore
     }
@@ -444,6 +453,57 @@ class _ReaderPageState extends State<ReaderPage> {
     } catch (e) {
       // ignore
     }
+  }
+
+  Widget _buildToggleButton({
+    required IconData icon,
+    required String label,
+    required bool enabled,
+    required Color activeColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: enabled
+              ? activeColor.withValues(alpha: 0.15)
+              : Colors.grey.shade200,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: enabled ? activeColor : Colors.grey.shade300,
+            width: 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.1),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              color: enabled ? activeColor : Colors.grey,
+              size: 18,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: enabled ? activeColor : Colors.grey,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showFontSettings() {
@@ -590,60 +650,38 @@ class _ReaderPageState extends State<ReaderPage> {
       body: Stack(
         children: [
           WebViewWidget(controller: _controller),
-          // 左下角的链接/阅读切换按钮
+          // 底部两个开关按钮：跳转 + 选词
           Positioned(
             left: 12,
             bottom: 12,
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _linkModeEnabled = !_linkModeEnabled;
-                });
-                _updateLinkMode(_linkModeEnabled);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: _linkModeEnabled
-                      ? const Color(0xFFE8EEFC)
-                      : const Color(0xFFE88D2E).withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+            child: Row(
+              children: [
+                _buildToggleButton(
+                  icon: Icons.open_in_new,
+                  label: '跳转',
+                  enabled: _linkModeEnabled,
+                  activeColor: const Color(0xFF3457D5),
+                  onTap: () {
+                    setState(() { _linkModeEnabled = !_linkModeEnabled; });
+                    _updateLinkMode(_linkModeEnabled);
+                  },
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _linkModeEnabled ? Icons.link : Icons.menu_book,
-                      color: _linkModeEnabled
-                          ? const Color(0xFF3457D5)
-                          : Colors.white,
-                      size: 14,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      _linkModeEnabled ? '链接模式' : '阅读模式',
-                      style: TextStyle(
-                        color: _linkModeEnabled
-                            ? const Color(0xFF3457D5)
-                            : Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: 8),
+                _buildToggleButton(
+                  icon: Icons.text_fields,
+                  label: '选词',
+                  enabled: _selectEnabled,
+                  activeColor: const Color(0xFFE88D2E),
+                  onTap: () {
+                    setState(() { _selectEnabled = !_selectEnabled; });
+                    _updateSelectMode(_selectEnabled);
+                  },
                 ),
-              ),
+              ],
             ),
           ),
-          // 阅读模式下的提示条
-          if (!_linkModeEnabled)
+          // 提示条
+          if (_selectEnabled)
             Positioned(
               right: 12,
               bottom: 12,

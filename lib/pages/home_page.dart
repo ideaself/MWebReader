@@ -618,9 +618,9 @@ class _HomePageState extends State<HomePage>
         content: const SingleChildScrollView(
           child: ListBody(
             children: [
-              _TipItem(icon: Icons.link, title: '链接模式', desc: '开启后可点击超链接跳转'),
+              _TipItem(icon: Icons.open_in_new, title: '跳转', desc: '开启后可点击超链接跳转'),
               SizedBox(height: 12),
-              _TipItem(icon: Icons.menu_book, title: '阅读模式', desc: '关闭链接开关，点击文字'),
+              _TipItem(icon: Icons.text_fields, title: '选词', desc: '开启后单击单词查词典，长按句子翻译'),
               SizedBox(height: 12),
               _TipItem(icon: Icons.search, title: '查词典', desc: '单击单词 / 选中单词弹出词典'),
               SizedBox(height: 12),
