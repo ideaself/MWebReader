@@ -32,6 +32,8 @@ class _ReaderPageState extends State<ReaderPage> {
   double _fontSize = 18.0;
   double _lineHeight = 1.6;
   bool _darkMode = false;
+  double _scrollPosition = 0;
+  bool _positionRestored = false;
 
   static const String _jsInjection = r'''
 (function() {
@@ -298,6 +300,12 @@ class _ReaderPageState extends State<ReaderPage> {
               }
             } catch (_) {}
             _recordHistory();
+            // 恢复阅读进度
+            if (!_positionRestored) {
+              Future.delayed(const Duration(milliseconds: 500), _restoreScrollPosition);
+            }
+            // 添加滚动监听保存进度
+            _setupScrollListener();
             if (mounted) {
               setState(() {
                 _isLoading = false;
@@ -468,6 +476,60 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
+  Future<void> _saveScrollPosition() async {
+    try {
+      final result = await _controller.runJavaScriptReturningResult('window.scrollY || window.pageYOffset || 0');
+      final position = double.tryParse(result.toString()) ?? 0;
+      if (position > 0) {
+        _scrollPosition = position;
+        await _storage.saveReadingProgress(_currentUrl, position);
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _restoreScrollPosition() async {
+    try {
+      final savedPosition = await _storage.getReadingPosition(_currentUrl);
+      if (savedPosition != null && savedPosition > 0) {
+        await _controller.runJavaScript('window.scrollTo(0, $savedPosition)');
+        _positionRestored = true;
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _setupScrollListener() async {
+    try {
+      await _controller.runJavaScript('''
+        (function() {
+          if (window.__scrollListenerAdded__) return;
+          window.__scrollListenerAdded__ = true;
+          var scrollTimer = null;
+          window.addEventListener('scroll', function() {
+            if (scrollTimer) clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(function() {
+              var position = window.scrollY || window.pageYOffset || 0;
+              if (position > 0) {
+                ReaderChannel.postMessage(JSON.stringify({type: 'scroll', position: position}));
+              }
+            }, 1000);
+          });
+        })();
+      ''');
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  @override
+  void dispose() {
+    _saveScrollPosition();
+    super.dispose();
+  }
+
   Widget _buildToggleButton({
     required IconData icon,
     required String label,
@@ -607,18 +669,23 @@ class _ReaderPageState extends State<ReaderPage> {
     try {
       final Map<String, dynamic> data = jsonDecode(message) as Map<String, dynamic>;
       final type = data['type'] as String;
-      final text = data['text'] as String;
 
       if (type == 'word') {
+        final text = data['text'] as String;
         showDialog(
           context: context,
           builder: (ctx) => DictionaryDialog(word: text),
         ).then((_) => _clearHighlight());
       } else if (type == 'sentence') {
+        final text = data['text'] as String;
         showDialog(
           context: context,
           builder: (ctx) => TranslationDialog(text: text),
         ).then((_) => _clearHighlight());
+      } else if (type == 'scroll') {
+        final position = (data['position'] as num).toDouble();
+        _scrollPosition = position;
+        _storage.saveReadingProgress(_currentUrl, position);
       }
     } catch (e) {
       // ignore

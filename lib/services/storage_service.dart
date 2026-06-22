@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/bookmark.dart';
 import '../models/book.dart';
@@ -22,6 +23,7 @@ class StorageService {
   static const String _lineHeightKey = 'reader_line_height';
   static const String _vocabularyKey = 'vocabulary';
   static const String _darkModeKey = 'dark_mode';
+  static const String _readingProgressKey = 'reading_progress';
 
   // Bookmarks
   Future<List<Bookmark>> getBookmarks() async {
@@ -271,6 +273,27 @@ class StorageService {
   Future<void> setDarkMode(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_darkModeKey, value);
+  }
+
+  // Reading progress (scroll position per URL)
+  Future<Map<String, double>> getReadingProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_readingProgressKey);
+    if (json == null) return {};
+    final map = jsonDecode(json) as Map<String, dynamic>;
+    return map.map((k, v) => MapEntry(k, (v as num).toDouble()));
+  }
+
+  Future<void> saveReadingProgress(String url, double position) async {
+    final progress = await getReadingProgress();
+    progress[url] = position;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_readingProgressKey, jsonEncode(progress));
+  }
+
+  Future<double?> getReadingPosition(String url) async {
+    final progress = await getReadingProgress();
+    return progress[url];
   }
 
   List<Bookmark> _getDefaultBookmarks() {
