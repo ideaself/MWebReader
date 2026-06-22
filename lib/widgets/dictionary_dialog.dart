@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import '../models/vocabulary_item.dart';
 import '../services/dictionary_service.dart';
 import '../services/mdx_dictionary_service.dart';
 import '../services/storage_service.dart';
@@ -182,19 +183,83 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
     await _fetch();
   }
 
+  String _stripHtml(String html) {
+    return html
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll(RegExp(r'&nbsp;'), ' ')
+        .replaceAll(RegExp(r'&amp;'), '&')
+        .replaceAll(RegExp(r'&lt;'), '<')
+        .replaceAll(RegExp(r'&gt;'), '>')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  Future<void> _addVocabulary() async {
+    final word = _wordController.text.trim();
+    if (word.isEmpty) return;
+
+    String definition = '';
+    if (_localResult != null) {
+      definition = _stripHtml(_localResult!.definition);
+    } else if (_onlineEntry != null) {
+      final meanings = _onlineEntry!.meanings;
+      if (meanings.isNotEmpty) {
+        final first = meanings.first;
+        definition = '${first.partOfSpeech}: ${first.definitions.join('; ')}';
+      }
+    }
+
+    if (definition.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('请先查询单词释义'),
+            duration: Duration(seconds: 1),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    final item = VocabularyItem(
+      id: 'v_${DateTime.now().millisecondsSinceEpoch}',
+      word: word,
+      definition: definition,
+      createdAt: DateTime.now(),
+    );
+
+    await _storage.addVocabulary(item);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('已添加「$word」到生词本'),
+          duration: const Duration(seconds: 1),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
+    final bottomViewPadding = MediaQuery.of(context).viewPadding.bottom;
     return Dialog(
-      insetPadding: const EdgeInsets.only(left: 2, right: 2, top: 94, bottom: 24),
+      insetPadding: EdgeInsets.only(
+        left: 2,
+        right: 2,
+        top: 0,
+        bottom: -bottomViewPadding,
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       alignment: Alignment.bottomCenter,
       child: SizedBox(
         width: screenWidth - 4,
-        height: screenHeight * 0.4,
+        height: screenHeight * 0.4 + bottomViewPadding,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -254,6 +319,14 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 ),
+                if (_wordController.text.trim().isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.bookmark_add, size: 20, color: Color(0xFFE88D2E)),
+                    tooltip: '添加生词',
+                    onPressed: _addVocabulary,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.close, size: 20),
                   onPressed: () => Navigator.of(context).pop(),

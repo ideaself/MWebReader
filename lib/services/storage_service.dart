@@ -3,6 +3,7 @@ import '../models/bookmark.dart';
 import '../models/book.dart';
 import '../models/dictionary.dart';
 import '../models/history_item.dart';
+import '../models/vocabulary_item.dart';
 import '../services/dictionary_service.dart';
 import '../services/translation_service.dart';
 
@@ -19,6 +20,7 @@ class StorageService {
   static const String _deepSeekApiKeyKey = 'deepseek_api_key';
   static const String _fontSizeKey = 'reader_font_size';
   static const String _lineHeightKey = 'reader_line_height';
+  static const String _vocabularyKey = 'vocabulary';
 
   // Bookmarks
   Future<List<Bookmark>> getBookmarks() async {
@@ -43,6 +45,40 @@ class StorageService {
     final bookmarks = await getBookmarks();
     bookmarks.removeWhere((b) => b.id == id);
     await saveBookmarks(bookmarks);
+  }
+
+  // Vocabulary
+  Future<List<VocabularyItem>> getVocabulary() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_vocabularyKey);
+    if (json == null) return [];
+    return VocabularyItem.listFromJson(json);
+  }
+
+  Future<void> saveVocabulary(List<VocabularyItem> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_vocabularyKey, VocabularyItem.listToJson(items));
+  }
+
+  Future<void> addVocabulary(VocabularyItem item) async {
+    final items = await getVocabulary();
+    items.insert(0, item);
+    await saveVocabulary(items);
+  }
+
+  Future<void> removeVocabulary(String id) async {
+    final items = await getVocabulary();
+    items.removeWhere((item) => item.id == id);
+    await saveVocabulary(items);
+  }
+
+  Future<void> toggleMastered(String id) async {
+    final items = await getVocabulary();
+    final index = items.indexWhere((item) => item.id == id);
+    if (index >= 0) {
+      items[index].mastered = !items[index].mastered;
+      await saveVocabulary(items);
+    }
   }
 
   // Books

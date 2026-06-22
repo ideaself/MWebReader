@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../models/bookmark.dart';
 import '../models/history_item.dart';
+import '../models/vocabulary_item.dart';
 import '../services/storage_service.dart';
 import '../widgets/add_bookmark_dialog.dart';
+import '../widgets/dictionary_dialog.dart';
+import '../widgets/favicon_widget.dart';
 import 'reader_page.dart';
 import 'settings_page.dart';
 
@@ -18,23 +21,29 @@ class _HomePageState extends State<HomePage>
   late TabController _tabController;
   List<Bookmark> _bookmarks = [];
   List<HistoryItem> _history = [];
+  List<VocabularyItem> _vocabulary = [];
   final _storage = StorageService();
   bool _isLoadingBookmarks = true;
   bool _isLoadingHistory = true;
+  bool _isLoadingVocabulary = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_onTabChanged);
     _loadBookmarks();
     _loadHistory();
+    _loadVocabulary();
   }
 
   void _onTabChanged() {
     if (_tabController.indexIsChanging) {
       setState(() {});
+      if (_tabController.index == 2) {
+        _loadVocabulary();
+      }
     }
   }
 
@@ -44,6 +53,7 @@ class _HomePageState extends State<HomePage>
       // 从后台 / 其他页面返回时刷新数据
       _loadBookmarks();
       _loadHistory();
+      _loadVocabulary();
     }
   }
 
@@ -70,6 +80,16 @@ class _HomePageState extends State<HomePage>
       setState(() {
         _history = list;
         _isLoadingHistory = false;
+      });
+    }
+  }
+
+  Future<void> _loadVocabulary() async {
+    final list = await _storage.getVocabulary();
+    if (mounted) {
+      setState(() {
+        _vocabulary = list;
+        _isLoadingVocabulary = false;
       });
     }
   }
@@ -168,7 +188,11 @@ class _HomePageState extends State<HomePage>
           title: bookmark.title,
         ),
       ),
-    );
+    ).then((_) {
+      _loadBookmarks();
+      _loadHistory();
+      _loadVocabulary();
+    });
   }
 
   void _openReaderFromHistory(HistoryItem item) {
@@ -179,7 +203,11 @@ class _HomePageState extends State<HomePage>
           title: item.title,
         ),
       ),
-    );
+    ).then((_) {
+      _loadBookmarks();
+      _loadHistory();
+      _loadVocabulary();
+    });
   }
 
   String _formatDateTime(DateTime dt) {
@@ -240,6 +268,7 @@ class _HomePageState extends State<HomePage>
               tabs: const [
                 Tab(text: '收藏'),
                 Tab(text: '历史'),
+                Tab(text: '生词'),
               ],
             ),
             const SizedBox(height: 10),
@@ -249,6 +278,7 @@ class _HomePageState extends State<HomePage>
                 children: [
                   _buildBookmarksView(),
                   _buildHistoryView(),
+                  _buildVocabularyView(),
                 ],
               ),
             ),
@@ -290,7 +320,7 @@ class _HomePageState extends State<HomePage>
                 ),
               ),
             )
-          : _history.isNotEmpty
+          : _tabController.index == 1 && _history.isNotEmpty
               ? Container(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                   decoration: BoxDecoration(
@@ -357,7 +387,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildBookmarkTile(Bookmark bookmark) {
-    final faviconUrl = _getFaviconUrl(bookmark.url);
+    final domain = _extractDomain(bookmark.url);
     return ListTile(
       key: ValueKey(bookmark.id),
       contentPadding: const EdgeInsets.symmetric(vertical: 4),
@@ -370,20 +400,12 @@ class _HomePageState extends State<HomePage>
             color: _getIconColor(bookmark.title),
             borderRadius: BorderRadius.circular(6),
           ),
-          child: faviconUrl.isNotEmpty
-              ? Image.network(
-                  faviconUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Center(
-                    child: Text(
-                      bookmark.title.isNotEmpty ? bookmark.title[0].toUpperCase() : '?',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
+          child: domain.isNotEmpty
+              ? FaviconWidget(
+                  domain: domain,
+                  size: 28,
+                  fallbackColor: _getIconColor(bookmark.title),
+                  fallbackText: bookmark.title.isNotEmpty ? bookmark.title[0].toUpperCase() : '?',
                 )
               : Center(
                   child: Text(
@@ -566,6 +588,148 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  Widget _buildVocabularyView() {
+    if (_isLoadingVocabulary) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_vocabulary.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.school_outlined, size: 60, color: Colors.grey.shade300),
+            const SizedBox(height: 16),
+            const Text(
+              '还没有生词',
+              style: TextStyle(color: Colors.black45, fontSize: 16),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '阅读时点击单词即可添加',
+              style: TextStyle(color: Colors.black38, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+      itemCount: _vocabulary.length,
+      itemBuilder: (ctx, index) {
+        final item = _vocabulary[index];
+        return _buildVocabularyTile(item);
+      },
+    );
+  }
+
+  Widget _buildVocabularyTile(VocabularyItem item) {
+    return Dismissible(
+      key: ValueKey(item.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        color: Colors.red,
+        child: const Icon(Icons.delete_outline, color: Colors.white),
+      ),
+      confirmDismiss: (_) async {
+        return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('删除生词'),
+            content: Text('确定删除「${item.word}」吗？'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('取消', style: TextStyle(color: Colors.grey)),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        );
+      },
+      onDismissed: (_) => _deleteVocabulary(item),
+      child: GestureDetector(
+        onTap: () {
+          showDialog(
+            context: context,
+            builder: (ctx) => DictionaryDialog(word: item.word),
+          );
+        },
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: item.mastered ? Colors.grey.shade50 : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: item.mastered ? Colors.grey.shade200 : const Color(0xFFE5E7EB),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    item.word,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: item.mastered ? Colors.grey : const Color(0xFF1A1A2E),
+                      decoration: item.mastered ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () => _toggleMastered(item),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: item.mastered ? const Color(0xFF2DB489).withValues(alpha: 0.1) : Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        item.mastered ? '已掌握' : '未掌握',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: item.mastered ? const Color(0xFF2DB489) : Colors.grey,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            Text(
+              item.definition,
+              style: const TextStyle(fontSize: 13, color: Colors.black54, height: 1.4),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteVocabulary(VocabularyItem item) async {
+    await _storage.removeVocabulary(item.id);
+    await _loadVocabulary();
+  }
+
+  Future<void> _toggleMastered(VocabularyItem item) async {
+    await _storage.toggleMastered(item.id);
+    await _loadVocabulary();
+  }
+
   String _extractDomain(String url) {
     try {
       final uri = Uri.parse(url);
@@ -573,12 +737,6 @@ class _HomePageState extends State<HomePage>
     } catch (e) {
       return '';
     }
-  }
-
-  String _getFaviconUrl(String url) {
-    final domain = _extractDomain(url);
-    if (domain.isEmpty) return '';
-    return 'https://www.google.com/s2/favicons?domain=$domain&sz=64';
   }
 
   Color _getIconColor(String name) {

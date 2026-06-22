@@ -73,10 +73,13 @@ enum DictionarySource {
 class DictionaryService {
   static const String freeDictionaryUrl = 'https://api.dictionaryapi.dev/api/v2/entries/en';
   
-  // Bing 词典 API (通过抓取网页获取释义)
+  // 有道词典 API (国内可用)
+  static const String youdaoDictUrl = 'https://dict.youdao.com/jsonapi_s?doctype=json&jsonversion=4&le=en&q=';
+
+  // Bing 词典 API
   static const String bingDictUrl = 'https://cn.bing.com/dict/search?q=';
 
-  DictionarySource _source = DictionarySource.freeDictionary;
+  DictionarySource _source = DictionarySource.bing;
 
   DictionarySource get source => _source;
 
@@ -87,11 +90,70 @@ class DictionaryService {
   Future<DictionaryEntry?> lookup(String word) async {
     if (word.trim().isEmpty) return null;
     
+    // 先尝试有道词典（国内最稳定）
+    final youdaoResult = await _lookupYoudao(word);
+    if (youdaoResult != null) return youdaoResult;
+
     switch (_source) {
       case DictionarySource.freeDictionary:
         return _lookupFreeDictionary(word);
       case DictionarySource.bing:
         return _lookupBingDictionary(word);
+    }
+  }
+
+  /// 有道词典 (国内可用)
+  Future<DictionaryEntry?> _lookupYoudao(String word) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$youdaoDictUrl${Uri.encodeComponent(word.trim())}'),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+        },
+      ).timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        
+        final ecDict = data['ec'];
+        if (ecDict != null && ecDict['word'] != null) {
+          final wordData = ecDict['word'] as Map<String, dynamic>;
+          final List<dynamic> trs = wordData['trs'] ?? [];
+          
+          String phonetic = '';
+          if (wordData['usphone'] != null) {
+            phonetic = '/${wordData['usphone']}/';
+          } else if (wordData['ukphone'] != null) {
+            phonetic = '/${wordData['ukphone']}/';
+          }
+          
+          final meanings = <Meaning>[];
+          for (final tr in trs) {
+            if (tr is Map<String, dynamic>) {
+              final pos = tr['pos'] as String? ?? '';
+              final tran = tr['tran'] as String? ?? '';
+              if (tran.isNotEmpty) {
+                meanings.add(Meaning(
+                  partOfSpeech: pos,
+                  definitions: [tran],
+                  examples: [],
+                ));
+              }
+            }
+          }
+          
+          if (meanings.isNotEmpty) {
+            return DictionaryEntry(
+              word: word,
+              phonetic: phonetic,
+              meanings: meanings,
+            );
+          }
+        }
+      }
+      return null;
+    } catch (e) {
+      return null;
     }
   }
 

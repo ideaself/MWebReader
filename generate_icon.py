@@ -92,7 +92,7 @@ def draw_icon(size):
     # Traffic light dots in title bar
     dot_r = 3 * s
     dot_y = by + bar_h / 2
-    for i, color in enumerate([(255, 95, 86), (255, 189, 46), (39, 201, 63)]):
+    for i, color in enumerate([(255, 95, 86), (255, 189, 46), (25, 120, 38)]):
         dx = bx + 10 * s + i * 9 * s
         draw.ellipse(
             [dx - dot_r, dot_y - dot_r, dx + dot_r, dot_y + dot_r],
