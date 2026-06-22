@@ -336,14 +336,10 @@ class _HomePageState extends State<HomePage>
     if (_bookmarks.isEmpty) {
       return _buildEmptyState();
     }
-    return ListView.separated(
+    return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
       itemCount: _bookmarks.length,
-      separatorBuilder: (_, _) => const Divider(
-        height: 1,
-        thickness: 0.5,
-        color: Color(0xFFE5E7EB),
-      ),
+      onReorder: _onReorder,
       itemBuilder: (ctx, index) {
         final bookmark = _bookmarks[index];
         return _buildBookmarkTile(bookmark);
@@ -351,47 +347,81 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  void _onReorder(int oldIndex, int newIndex) {
+    setState(() {
+      if (oldIndex < newIndex) newIndex -= 1;
+      final item = _bookmarks.removeAt(oldIndex);
+      _bookmarks.insert(newIndex, item);
+    });
+    _storage.saveBookmarks(_bookmarks);
+  }
+
   Widget _buildBookmarkTile(Bookmark bookmark) {
+    final faviconUrl = _getFaviconUrl(bookmark.url);
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-      leading: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: _getIconColor(bookmark.title),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Center(
-          child: Text(
-            bookmark.title.isNotEmpty ? bookmark.title[0].toUpperCase() : '?',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-            ),
+      key: ValueKey(bookmark.id),
+      contentPadding: const EdgeInsets.symmetric(vertical: 4),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: _getIconColor(bookmark.title),
+            borderRadius: BorderRadius.circular(6),
           ),
+          child: faviconUrl.isNotEmpty
+              ? Image.network(
+                  faviconUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Center(
+                    child: Text(
+                      bookmark.title.isNotEmpty ? bookmark.title[0].toUpperCase() : '?',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                )
+              : Center(
+                  child: Text(
+                    bookmark.title.isNotEmpty ? bookmark.title[0].toUpperCase() : '?',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
         ),
       ),
       title: Text(
         bookmark.title,
         style: const TextStyle(
-          fontSize: 17,
+          fontSize: 15,
           fontWeight: FontWeight.w500,
           color: Color(0xFF1A1A2E),
         ),
       ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Text(
-          bookmark.url,
-          style: const TextStyle(fontSize: 13, color: Colors.black45),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+      subtitle: Text(
+        bookmark.url,
+        style: const TextStyle(fontSize: 12, color: Colors.black45),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
-      trailing: IconButton(
-        icon: const Icon(Icons.more_vert, color: Colors.black54),
-        onPressed: () => _showBookmarkMenu(bookmark),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.more_vert, color: Colors.black54, size: 20),
+            onPressed: () => _showBookmarkMenu(bookmark),
+            constraints: const BoxConstraints(maxWidth: 32, maxHeight: 32),
+            padding: EdgeInsets.zero,
+          ),
+          Icon(Icons.drag_handle, color: Colors.grey.shade400, size: 20),
+        ],
       ),
       onTap: () => _openReaderFromBookmark(bookmark),
     );
@@ -536,6 +566,21 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  String _extractDomain(String url) {
+    try {
+      final uri = Uri.parse(url);
+      return uri.host;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  String _getFaviconUrl(String url) {
+    final domain = _extractDomain(url);
+    if (domain.isEmpty) return '';
+    return 'https://www.google.com/s2/favicons?domain=$domain&sz=64';
+  }
+
   Color _getIconColor(String name) {
     final colors = const [
       Color(0xFF3457D5),
@@ -638,9 +683,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildBottomNav() {
-    return const SizedBox.shrink();
-  }
 }
 
 
