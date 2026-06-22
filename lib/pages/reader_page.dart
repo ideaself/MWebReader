@@ -3,6 +3,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'dart:convert';
 import '../models/history_item.dart';
 import '../services/storage_service.dart';
+import '../services/translation_service.dart';
 import '../widgets/dictionary_dialog.dart';
 import '../widgets/translation_dialog.dart';
 
@@ -23,6 +24,7 @@ class ReaderPage extends StatefulWidget {
 class _ReaderPageState extends State<ReaderPage> {
   late WebViewController _controller;
   final _storage = StorageService();
+  final _translationService = TranslationService();
   bool _linkModeEnabled = true;
   bool _selectEnabled = true;
   bool _isLoading = true;
@@ -34,6 +36,8 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _darkMode = false;
   double _scrollPosition = 0;
   bool _positionRestored = false;
+  bool _isTranslating = false;
+  bool _showTranslation = false;
 
   static const String _jsInjection = r'''
 (function() {
@@ -530,6 +534,93 @@ class _ReaderPageState extends State<ReaderPage> {
     super.dispose();
   }
 
+  Future<void> _translatePage() async {
+    if (_isTranslating) return;
+    
+    setState(() {
+      _isTranslating = true;
+      _showTranslation = !_showTranslation;
+    });
+
+    if (!_showTranslation) {
+      // 移除翻译
+      try {
+        await _controller.runJavaScript('''
+          (function() {
+            var translations = document.querySelectorAll('.reader-translation');
+            translations.forEach(function(el) { el.remove(); });
+          })();
+        ''');
+      } catch (e) {}
+      setState(() { _isTranslating = false; });
+      return;
+    }
+
+    try {
+      // 获取页面所有段落
+      final result = await _controller.runJavaScriptReturningResult('''
+        (function() {
+          var paragraphs = [];
+          var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre, div.content, div.text, article p, section p');
+          for (var i = 0; i < elements.length; i++) {
+            var el = elements[i];
+            var text = el.innerText || el.textContent || '';
+            text = text.trim();
+            if (text.length > 10 && text.length < 500 && /[a-zA-Z]/.test(text)) {
+              paragraphs.push({index: i, text: text, tag: el.tagName.toLowerCase()});
+            }
+          }
+          return JSON.stringify(paragraphs.slice(0, 50));
+        })()
+      ''');
+      
+      final paragraphs = jsonDecode(result.toString()) as List;
+      if (paragraphs.isEmpty) {
+        setState(() { _isTranslating = false; });
+        return;
+      }
+
+      // 设置翻译引擎
+      final engine = await _storage.getTranslationEngine();
+      final apiKey = await _storage.getDeepSeekApiKey();
+      _translationService.setEngine(engine);
+      _translationService.setDeepSeekApiKey(apiKey);
+
+      // 批量翻译
+      for (var p in paragraphs) {
+        final text = p['text'] as String;
+        final index = p['index'] as int;
+        
+        final result = await _translationService.translate(text);
+        if (!result.isError && result.translatedText.isNotEmpty) {
+          // 在原文后面插入翻译
+          await _controller.runJavaScript('''
+            (function() {
+              var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre, div.content, div.text, article p, section p');
+              var el = elements[$index];
+              if (!el) return;
+              
+              // 检查是否已插入翻译
+              var next = el.nextElementSibling;
+              if (next && next.classList.contains('reader-translation')) return;
+              
+              var div = document.createElement('div');
+              div.className = 'reader-translation';
+              div.style.cssText = 'color: #888 !important; font-size: 0.9em !important; padding: 8px 12px !important; margin: 4px 0 12px 0 !important; border-left: 3px solid #3457D5 !important; background: rgba(52,87,213,0.05) !important; border-radius: 0 4px 4px 0 !important;';
+              div.textContent = "${result.translatedText.replaceAll('"', '\\"').replaceAll('\n', ' ')}";
+              el.parentNode.insertBefore(div, el.nextSibling);
+            })();
+          ''');
+          
+          // 避免请求过快
+          await Future.delayed(const Duration(milliseconds: 200));
+        }
+      }
+    } catch (e) {}
+    
+    setState(() { _isTranslating = false; });
+  }
+
   Widget _buildToggleButton({
     required IconData icon,
     required String label,
@@ -714,6 +805,14 @@ class _ReaderPageState extends State<ReaderPage> {
         ),
         actions: [
           IconButton(
+            icon: Icon(
+              _showTranslation ? Icons.translate : Icons.translate_outlined,
+              color: _showTranslation ? const Color(0xFF3457D5) : textColor,
+            ),
+            tooltip: '整页翻译',
+            onPressed: _translatePage,
+          ),
+          IconButton(
             icon: const Icon(Icons.format_size, color: Color(0xFF3457D5)),
             tooltip: '字号',
             onPressed: _showFontSettings,
@@ -721,11 +820,13 @@ class _ReaderPageState extends State<ReaderPage> {
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(3),
-          child: _isLoading
+          child: _isLoading || _isTranslating
               ? LinearProgressIndicator(
                   value: _progress > 0 ? _progress : null,
                   backgroundColor: Colors.transparent,
-                  valueColor: const AlwaysStoppedAnimation(Color(0xFF3457D5)),
+                  valueColor: AlwaysStoppedAnimation(
+                    _isTranslating ? const Color(0xFFE88D2E) : const Color(0xFF3457D5),
+                  ),
                 )
               : const SizedBox.shrink(),
         ),
