@@ -31,11 +31,17 @@ class MdxDictionaryService {
   Future<DictReader?> openDictionary(LocalDictionary dict) async {
     if (_readers.containsKey(dict.id)) return _readers[dict.id];
     try {
+      // ignore: avoid_print
+      print('[MDX] opening "${dict.name}" at ${dict.filePath}');
       final reader = DictReader(dict.filePath);
       await reader.initDict();
+      // ignore: avoid_print
+      print('[MDX] opened "${dict.name}", entries=${reader.numEntries}');
       _readers[dict.id] = reader;
       return reader;
     } catch (e) {
+      // ignore: avoid_print
+      print('[MDX] openDictionary error: $e');
       return null;
     }
   }
@@ -99,6 +105,8 @@ class MdxDictionaryService {
 
     try {
       final definition = await reader.readOneMdx(offset);
+      // ignore: avoid_print
+      print('[MDX] readOneMdx($offset) => len=${definition.length}, empty=${definition.isEmpty}');
       if (definition.isEmpty) return null;
 
       // 检测是否是 @@@LINK 跳转条目
@@ -175,14 +183,22 @@ class MdxDictionaryService {
     final trimmed = word.trim();
     if (trimmed.isEmpty) return null;
 
+    // ignore: avoid_print
+    print('[MDX] lookup "$trimmed"');
+
     // Strategy 1: 精确匹配
     try {
       final offset = await reader.locate(trimmed);
+      // ignore: avoid_print
+      print('[MDX] locate("$trimmed") => $offset');
       if (offset != null) {
         final result = await _readWordAtOffset(reader, dict, trimmed, trimmed, offset);
         if (result != null) return result;
       }
-    } catch (_) {}
+    } catch (e) {
+      // ignore: avoid_print
+      print('[MDX] locate error: $e');
+    }
 
     // Strategy 2: 小写
     try {
@@ -194,7 +210,10 @@ class MdxDictionaryService {
           if (result != null) return result;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      // ignore: avoid_print
+      print('[MDX] lowercase error: $e');
+    }
 
     // Strategy 3: 首字母大写
     try {

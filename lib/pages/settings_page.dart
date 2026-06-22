@@ -74,6 +74,7 @@ class _SettingsPageState extends State<SettingsPage> {
       // Find MDX file
       String? mdxPath;
       String? mddPath;
+      String? cssPath;
 
       for (final file in result.files) {
         if (file.path == null) continue;
@@ -82,14 +83,23 @@ class _SettingsPageState extends State<SettingsPage> {
           mdxPath = file.path!;
         } else if (path.endsWith('.mdd')) {
           mddPath = file.path!;
+        } else if (path.endsWith('.css')) {
+          cssPath = file.path!;
         }
       }
 
-      // If only one file selected and it's MDX, auto-detect MDD
+      // If only one file selected and it's MDX, auto-detect MDD and CSS
       if (mdxPath != null && mddPath == null) {
-        final autoMdd = mdxPath!.replaceAll('.mdx', '.mdd').replaceAll('.MDX', '.MDD');
+        final autoMdd = mdxPath.replaceAll('.mdx', '.mdd').replaceAll('.MDX', '.MDD');
         if (await File(autoMdd).exists()) {
           mddPath = autoMdd;
+        }
+      }
+      if (mdxPath != null && cssPath == null) {
+        final baseName = mdxPath.replaceAll(RegExp(r'\.mdx$', caseSensitive: false), '');
+        final autoCss = '$baseName.css';
+        if (await File(autoCss).exists()) {
+          cssPath = autoCss;
         }
       }
 
@@ -120,11 +130,19 @@ class _SettingsPageState extends State<SettingsPage> {
         await File(mddPath).copy(mddDestPath);
       }
 
+      String? cssDestPath;
+      if (cssPath != null) {
+        final cssFileName = cssPath.split('/').last;
+        cssDestPath = '${dictDir.path}/$cssFileName';
+        await File(cssPath).copy(cssDestPath);
+      }
+
       final dict = LocalDictionary(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         name: mdxFileName.replaceAll('.mdx', '').replaceAll('.MDX', ''),
         filePath: mdxDestPath,
         mddPath: mddDestPath,
+        cssPath: cssDestPath,
         addedAt: DateTime.now(),
       );
 
@@ -572,7 +590,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListTile(
         leading: const Icon(Icons.info_outline, color: Colors.black54),
         title: const Text('关于网页角'),
-        subtitle: const Text('v1.2.0', style: TextStyle(fontSize: 12)),
+        subtitle: const Text('v1.5.0', style: TextStyle(fontSize: 12)),
         onTap: () {
           showDialog(
             context: context,

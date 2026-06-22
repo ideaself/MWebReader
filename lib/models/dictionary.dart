@@ -5,6 +5,7 @@ class LocalDictionary {
   final String name;
   final String filePath;
   final String? mddPath;
+  final String? cssPath;
   final DateTime addedAt;
 
   LocalDictionary({
@@ -12,6 +13,7 @@ class LocalDictionary {
     required this.name,
     required this.filePath,
     this.mddPath,
+    this.cssPath,
     required this.addedAt,
   });
 
@@ -21,6 +23,7 @@ class LocalDictionary {
       'name': name,
       'filePath': filePath,
       'mddPath': mddPath,
+      'cssPath': cssPath,
       'addedAt': addedAt.toIso8601String(),
     };
   }
@@ -31,6 +34,7 @@ class LocalDictionary {
       name: json['name'] as String,
       filePath: json['filePath'] as String,
       mddPath: json['mddPath'] as String?,
+      cssPath: json['cssPath'] as String?,
       addedAt: DateTime.parse(json['addedAt'] as String),
     );
   }
