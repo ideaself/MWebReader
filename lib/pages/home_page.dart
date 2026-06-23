@@ -404,41 +404,52 @@ class _HomePageState extends State<HomePage>
     
     return Column(
       children: [
-        if (folders.length > 1)
-          SizedBox(
-            height: 44,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              itemCount: folders.length,
-              itemBuilder: (ctx, index) {
-                final folder = folders[index];
-                final isSelected = _selectedFolder == folder;
-                final count = folder == '全部' 
-                    ? _bookmarks.length 
-                    : _bookmarks.where((b) => b.folder == folder).length;
+        SizedBox(
+          height: 44,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            itemCount: folders.length + 1,
+            itemBuilder: (ctx, index) {
+              if (index == folders.length) {
+                // 最后一个：添加新分组按钮
                 return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text('$folder ($count)'),
-                    selected: isSelected,
-                    onSelected: (selected) {
-                      setState(() => _selectedFolder = folder);
-                    },
-                    selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
-                    checkmarkColor: const Color(0xFF3457D5),
-                    labelStyle: TextStyle(
-                      color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
-                      fontSize: 13,
-                    ),
-                    side: BorderSide(
-                      color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
-                    ),
+                  padding: const EdgeInsets.only(left: 4),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.add, size: 16, color: Color(0xFF3457D5)),
+                    label: const Text('新分组', style: TextStyle(fontSize: 13)),
+                    onPressed: _showCreateFolderDialog,
+                    side: BorderSide(color: Colors.grey.shade300),
                   ),
                 );
-              },
-            ),
+              }
+              final folder = folders[index];
+              final isSelected = _selectedFolder == folder;
+              final count = folder == '全部' 
+                  ? _bookmarks.length 
+                  : _bookmarks.where((b) => b.folder == folder).length;
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilterChip(
+                  label: Text('$folder ($count)'),
+                  selected: isSelected,
+                  onSelected: (selected) {
+                    setState(() => _selectedFolder = folder);
+                  },
+                  selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
+                  checkmarkColor: const Color(0xFF3457D5),
+                  labelStyle: TextStyle(
+                    color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
+                    fontSize: 13,
+                  ),
+                  side: BorderSide(
+                    color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
+                  ),
+                ),
+              );
+            },
           ),
+        ),
         Expanded(
           child: ReorderableListView.builder(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
@@ -470,6 +481,57 @@ class _HomePageState extends State<HomePage>
       _bookmarks.insert(newIndex, item);
     });
     _storage.saveBookmarks(_bookmarks);
+  }
+
+  void _showCreateFolderDialog() {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('新建分组'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: '输入分组名称',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final name = controller.text.trim();
+              if (name.isNotEmpty && name != '全部') {
+                // 添加一个空收藏来创建分组
+                final bookmark = Bookmark(
+                  id: 'bkmk_${DateTime.now().millisecondsSinceEpoch}_folder',
+                  title: '示例站点',
+                  url: 'https://example.com',
+                  createdAt: DateTime.now(),
+                  folder: name,
+                );
+                _storage.addBookmark(bookmark).then((_) {
+                  _loadBookmarks();
+                  setState(() => _selectedFolder = name);
+                });
+              }
+              Navigator.of(ctx).pop();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF3457D5),
+            ),
+            child: const Text('创建', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildBookmarkTile(Bookmark bookmark) {
