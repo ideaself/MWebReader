@@ -557,68 +557,109 @@ class _ReaderPageState extends State<ReaderPage> {
     }
 
     try {
-      // 获取页面所有段落
-      final result = await _controller.runJavaScriptReturningResult('''
+      // 先注入JS收集段落并存储到全局变量
+      await _controller.runJavaScript('''
         (function() {
-          var paragraphs = [];
-          var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre, div.content, div.text, article p, section p');
+          window.__translateParagraphs = [];
+          var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li');
           for (var i = 0; i < elements.length; i++) {
             var el = elements[i];
             var text = el.innerText || el.textContent || '';
             text = text.trim();
-            if (text.length > 10 && text.length < 500 && /[a-zA-Z]/.test(text)) {
-              paragraphs.push({index: i, text: text, tag: el.tagName.toLowerCase()});
+            if (text.length > 10 && text.length < 300 && /[a-zA-Z]/.test(text)) {
+              window.__translateParagraphs.push({index: i, text: text});
+              if (window.__translateParagraphs.length >= 30) break;
             }
           }
-          return JSON.stringify(paragraphs.slice(0, 50));
-        })()
+        })();
       ''');
       
-      final paragraphs = jsonDecode(result.toString()) as List;
-      if (paragraphs.isEmpty) {
-        setState(() { _isTranslating = false; });
-        return;
-      }
-
+      // 等待一下确保JS执行
+      await Future.delayed(const Duration(milliseconds: 100));
+      
+      // 用另一种方式获取数据 - 通过 postMessage
+      String paragraphsJson = '[]';
+      await _controller.runJavaScript('''
+        ReaderChannel.postMessage(JSON.stringify({type: 'translate_data', data: window.__translateParagraphs || []}));
+      ''');
+      
+      // 等待消息回来（通过一个临时变量）
+      await Future.delayed(const Duration(milliseconds: 200));
+      
+      // 直接用简单方式：逐段翻译
       // 设置翻译引擎
       final engine = await _storage.getTranslationEngine();
       final apiKey = await _storage.getDeepSeekApiKey();
       _translationService.setEngine(engine);
       _translationService.setDeepSeekApiKey(apiKey);
 
-      // 批量翻译
-      for (var p in paragraphs) {
-        final text = p['text'] as String;
-        final index = p['index'] as int;
+      // 获取段落数量
+      final countResult = await _controller.runJavaScriptReturningResult('window.__translateParagraphs ? window.__translateParagraphs.length : 0');
+      final count = int.tryParse(countResult.toString()) ?? 0;
+      
+      if (count == 0) {
+        setState(() { _isTranslating = false; });
+        return;
+      }
+
+      // 逐段翻译并插入
+      for (var i = 0; i < count; i++) {
+        if (!mounted || !_showTranslation) break;
         
+        // 获取当前段落文本
+        final textResult = await _controller.runJavaScriptReturningResult('window.__translateParagraphs[$i].text');
+        final text = textResult.toString().replaceAll('"', '');
+        
+        if (text.isEmpty || text.length < 10) continue;
+        
+        // 翻译
         final result = await _translationService.translate(text);
         if (!result.isError && result.translatedText.isNotEmpty) {
-          // 在原文后面插入翻译
+          // 获取元素索引
+          final indexResult = await _controller.runJavaScriptReturningResult('window.__translateParagraphs[$i].index');
+          final index = int.tryParse(indexResult.toString()) ?? 0;
+          
+          // 转义翻译文本中的特殊字符
+          final safeTranslation = result.translatedText
+              .replaceAll('\\', '\\\\')
+              .replaceAll('"', '\\"')
+              .replaceAll('\n', ' ')
+              .replaceAll('\r', '');
+          
+          // 插入翻译
           await _controller.runJavaScript('''
             (function() {
-              var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre, div.content, div.text, article p, section p');
+              var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li');
               var el = elements[$index];
               if (!el) return;
-              
-              // 检查是否已插入翻译
               var next = el.nextElementSibling;
               if (next && next.classList.contains('reader-translation')) return;
-              
               var div = document.createElement('div');
               div.className = 'reader-translation';
               div.style.cssText = 'color: #888 !important; font-size: 0.9em !important; padding: 8px 12px !important; margin: 4px 0 12px 0 !important; border-left: 3px solid #3457D5 !important; background: rgba(52,87,213,0.05) !important; border-radius: 0 4px 4px 0 !important;';
-              div.textContent = "${result.translatedText.replaceAll('"', '\\"').replaceAll('\n', ' ')}";
+              div.textContent = "$safeTranslation";
               el.parentNode.insertBefore(div, el.nextSibling);
             })();
           ''');
           
-          // 避免请求过快
-          await Future.delayed(const Duration(milliseconds: 200));
+          // 更新进度
+          if (mounted) {
+            setState(() {
+              _progress = (i + 1) / count;
+            });
+          }
+          
+          await Future.delayed(const Duration(milliseconds: 300));
         }
       }
     } catch (e) {}
     
-    setState(() { _isTranslating = false; });
+    if (mounted) {
+      setState(() { 
+        _isTranslating = false;
+        _progress = 0;
+      });
+    }
   }
 
   Widget _buildToggleButton({
