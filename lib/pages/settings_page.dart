@@ -57,29 +57,37 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _loadSettings() async {
-    final dicts = await _storage.getDictionaries();
-    final defaultId = await _storage.getDefaultDictionaryId();
-    final useLocal = await _storage.getUseLocalDictionary();
-    final dictSource = await _storage.getDictionarySource();
-    final transEngine = await _storage.getTranslationEngine();
-    final apiKey = await _storage.getDeepSeekApiKey();
-    final darkMode = await _storage.getDarkMode();
-    final vocabulary = await _storage.getVocabulary();
-    final stats = await _storage.getReadingStats();
-    
-    if (mounted) {
-      setState(() {
-        _dictionaries = dicts;
-        _defaultDictId = defaultId;
-        _useLocalDict = useLocal;
-        _dictSource = dictSource;
-        _transEngine = transEngine;
-        _apiKeyController.text = apiKey ?? '';
-        _darkMode = darkMode;
-        _vocabularyCount = vocabulary.length;
-        _readingStats = stats;
-        _isLoading = false;
-      });
+    try {
+      final dicts = await _storage.getDictionaries();
+      final defaultId = await _storage.getDefaultDictionaryId();
+      final useLocal = await _storage.getUseLocalDictionary();
+      final dictSource = await _storage.getDictionarySource();
+      final transEngine = await _storage.getTranslationEngine();
+      final apiKey = await _storage.getDeepSeekApiKey();
+      final darkMode = await _storage.getDarkMode();
+      final vocabulary = await _storage.getVocabulary();
+      final stats = await _storage.getReadingStats();
+      
+      if (mounted) {
+        setState(() {
+          _dictionaries = dicts;
+          _defaultDictId = defaultId;
+          _useLocalDict = useLocal;
+          _dictSource = dictSource;
+          _transEngine = transEngine;
+          _apiKeyController.text = apiKey ?? '';
+          _darkMode = darkMode;
+          _vocabularyCount = vocabulary.length;
+          _readingStats = stats;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -272,19 +280,23 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bgColor = _darkMode ? const Color(0xFF1A1A2E) : const Color(0xFFF9F9FB);
+    final textColor = _darkMode ? Colors.white : Colors.black87;
+    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    
     return Scaffold(
-      backgroundColor: const Color(0xFFF9F9FB),
+      backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: cardColor,
         elevation: 1,
         scrolledUnderElevation: 1,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black87),
+          icon: Icon(Icons.arrow_back_ios, color: textColor),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           '设置',
-          style: TextStyle(color: Colors.black87, fontSize: 17),
+          style: TextStyle(color: textColor, fontSize: 17),
         ),
       ),
       body: _isLoading
@@ -337,10 +349,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildDarkModeToggle() {
+    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       child: SwitchListTile(
@@ -361,6 +375,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildReadingStats() {
+    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    final textColor = _darkMode ? Colors.white : const Color(0xFF1A1A2E);
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
+    
     final totalSeconds = _readingStats['totalSeconds'] ?? 0;
     final totalWords = _readingStats['totalWords'] ?? 0;
     final articles = _readingStats['articles'] ?? 0;
@@ -381,7 +399,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
@@ -391,17 +409,17 @@ class _SettingsPageState extends State<SettingsPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildStatItem(Icons.access_time, '总时长', totalTime),
-                _buildStatItem(Icons.article_outlined, '文章数', '$articles'),
-                _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount'),
+                _buildStatItem(Icons.access_time, '总时长', totalTime, textColor, subtitleColor),
+                _buildStatItem(Icons.article_outlined, '文章数', '$articles', textColor, subtitleColor),
+                _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount', textColor, subtitleColor),
               ],
             ),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分'),
-                _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟'),
+                _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分', textColor, subtitleColor),
+                _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟', textColor, subtitleColor),
               ],
             ),
           ],
@@ -410,32 +428,34 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildStatItem(IconData icon, String label, String value) {
+  Widget _buildStatItem(IconData icon, String label, String value, Color textColor, Color subtitleColor) {
     return Column(
       children: [
         Icon(icon, size: 24, color: const Color(0xFF3457D5)),
         const SizedBox(height: 4),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF1A1A2E),
+            color: textColor,
           ),
         ),
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: Colors.black54),
+          style: TextStyle(fontSize: 12, color: subtitleColor),
         ),
       ],
     );
   }
 
   Widget _buildBackupSection() {
+    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
