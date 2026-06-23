@@ -1,8 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import '../models/bookmark.dart';
 import '../models/dictionary.dart';
+import '../models/history_item.dart';
+import '../models/vocabulary_item.dart';
 import '../services/storage_service.dart';
 import '../services/mdx_dictionary_service.dart';
 import '../services/dictionary_service.dart';
@@ -280,6 +284,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 _buildSectionTitle('外观'),
                 _buildDarkModeToggle(),
                 const SizedBox(height: 24),
+                _buildSectionTitle('数据备份'),
+                _buildBackupSection(),
+                const SizedBox(height: 24),
                 _buildSectionTitle('词典设置'),
                 _buildUseLocalToggle(),
                 const SizedBox(height: 8),
@@ -337,6 +344,146 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  Widget _buildBackupSection() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.upload_file, color: Color(0xFF3457D5)),
+            title: const Text('导出数据'),
+            subtitle: const Text(
+              '导出收藏夹、历史记录、生词本为JSON文件',
+              style: TextStyle(fontSize: 13, color: Colors.black54),
+            ),
+            onTap: _exportData,
+          ),
+          Divider(height: 1, indent: 16, endIndent: 16, color: Colors.grey.shade200),
+          ListTile(
+            leading: const Icon(Icons.download, color: Color(0xFF3457D5)),
+            title: const Text('导入数据'),
+            subtitle: const Text(
+              '从JSON文件恢复收藏夹、历史记录、生词本',
+              style: TextStyle(fontSize: 13, color: Colors.black54),
+            ),
+            onTap: _importData,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _exportData() async {
+    try {
+      final bookmarks = await _storage.getBookmarks();
+      final history = await _storage.getHistory(max: 1000);
+      final vocabulary = await _storage.getVocabulary();
+      
+      final data = {
+        'version': '1.0',
+        'exportedAt': DateTime.now().toIso8601String(),
+        'bookmarks': bookmarks.map((b) => b.toMap()).toList(),
+        'history': history.map((h) => h.toMap()).toList(),
+        'vocabulary': vocabulary.map((v) => v.toMap()).toList(),
+      };
+      
+      final jsonStr = const JsonEncoder.withIndent('  ').convert(data);
+      
+      // 保存到下载目录
+      final directory = await getApplicationDocumentsDirectory();
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final file = File('${directory.path}/netread_backup_$timestamp.json');
+      await file.writeAsString(jsonStr);
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('已导出到: ${file.path}'),
+            duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('导出失败: $e'),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _importData() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      
+      if (result == null || result.files.isEmpty) return;
+      
+      final file = File(result.files.first.path!);
+      final jsonStr = await file.readAsString();
+      final data = jsonDecode(jsonStr) as Map<String, dynamic>;
+      
+      // 导入收藏夹
+      if (data['bookmarks'] != null) {
+        final bookmarks = (data['bookmarks'] as List)
+            .map((b) => Bookmark.fromMap(b as Map<String, dynamic>))
+            .toList();
+        await _storage.saveBookmarks(bookmarks);
+      }
+      
+      // 导入历史记录
+      if (data['history'] != null) {
+        final history = (data['history'] as List)
+            .map((h) => HistoryItem.fromMap(h as Map<String, dynamic>))
+            .toList();
+        for (final item in history) {
+          await _storage.addHistory(item);
+        }
+      }
+      
+      // 导入生词本
+      if (data['vocabulary'] != null) {
+        final vocabulary = (data['vocabulary'] as List)
+            .map((v) => VocabularyItem.fromMap(v as Map<String, dynamic>))
+            .toList();
+        for (final item in vocabulary) {
+          await _storage.addVocabulary(item);
+        }
+      }
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('导入成功！收藏${(data['bookmarks'] as List?)?.length ?? 0}条，历史${(data['history'] as List?)?.length ?? 0}条，生词${(data['vocabulary'] as List?)?.length ?? 0}条'),
+            duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('导入失败: $e'),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildUseLocalToggle() {
