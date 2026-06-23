@@ -26,7 +26,7 @@ class _SettingsPageState extends State<SettingsPage> {
   List<LocalDictionary> _dictionaries = [];
   String? _defaultDictId;
   bool _useLocalDict = false;
-  bool _isLoading = true;
+  bool _isLoading = false;
   
   // Dictionary source
   DictionarySource _dictSource = DictionarySource.freeDictionary;
@@ -299,9 +299,7 @@ class _SettingsPageState extends State<SettingsPage> {
           style: TextStyle(color: textColor, fontSize: 17),
         ),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
+      body: ListView(
               padding: const EdgeInsets.symmetric(vertical: 16),
               children: [
                 _buildSectionTitle('外观'),
