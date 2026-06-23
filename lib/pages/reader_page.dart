@@ -193,6 +193,14 @@ class _ReaderPageState extends State<ReaderPage> {
 
   document.addEventListener('touchstart', function(e) {
     if (!window.__selectEnabled__) return;
+    // 多指触摸不触发（缩放、截屏等手势）
+    if (e.touches.length > 1) {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      return;
+    }
     var touch = e.touches[0];
     longPressTriggered = false;
     longPressTimer = setTimeout(function() {
