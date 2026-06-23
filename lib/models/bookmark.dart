@@ -5,12 +5,14 @@ class Bookmark {
   final String title;
   final String url;
   final DateTime createdAt;
+  final String folder;
 
   Bookmark({
     required this.id,
     required this.title,
     required this.url,
     required this.createdAt,
+    this.folder = '默认',
   });
 
   Map<String, dynamic> toMap() {
@@ -19,6 +21,7 @@ class Bookmark {
       'title': title,
       'url': url,
       'createdAt': createdAt.toIso8601String(),
+      'folder': folder,
     };
   }
 
@@ -28,6 +31,7 @@ class Bookmark {
       title: map['title'] as String,
       url: map['url'] as String,
       createdAt: DateTime.parse(map['createdAt'] as String),
+      folder: map['folder'] as String? ?? '默认',
     );
   }
 

@@ -3,7 +3,14 @@ import 'dart:math';
 import '../models/bookmark.dart';
 
 class AddBookmarkDialog extends StatefulWidget {
-  const AddBookmarkDialog({super.key});
+  final String? initialFolder;
+  final List<String> existingFolders;
+  
+  const AddBookmarkDialog({
+    super.key,
+    this.initialFolder,
+    this.existingFolders = const [],
+  });
 
   @override
   State<AddBookmarkDialog> createState() => _AddBookmarkDialogState();
@@ -13,6 +20,13 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
   final _titleController = TextEditingController();
   final _urlController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  String _selectedFolder = '默认';
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedFolder = widget.initialFolder ?? '默认';
+  }
 
   String _normalizeUrl(String url) {
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
@@ -23,6 +37,8 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final allFolders = ['默认', ...widget.existingFolders.where((f) => f != '默认')];
+    
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Container(
@@ -79,6 +95,27 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
                 },
                 keyboardType: TextInputType.url,
               ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                value: allFolders.contains(_selectedFolder) ? _selectedFolder : '默认',
+                decoration: InputDecoration(
+                  labelText: '分组',
+                  labelStyle: const TextStyle(color: Color(0xFF3457D5)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF3457D5)),
+                  ),
+                ),
+                items: allFolders.map((f) {
+                  return DropdownMenuItem(value: f, child: Text(f));
+                }).toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedFolder = v);
+                },
+              ),
               const SizedBox(height: 24),
               Row(
                 children: [
@@ -111,6 +148,7 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
                             title: _titleController.text.trim(),
                             url: _normalizeUrl(_urlController.text.trim()),
                             createdAt: DateTime.now(),
+                            folder: _selectedFolder,
                           );
                           Navigator.of(context).pop(bookmark);
                         }

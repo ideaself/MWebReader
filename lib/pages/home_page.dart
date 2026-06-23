@@ -27,6 +27,7 @@ class _HomePageState extends State<HomePage>
   bool _isLoadingHistory = true;
   bool _isLoadingVocabulary = true;
   bool _darkMode = false;
+  String _selectedFolder = '全部';
 
   @override
   void initState() {
@@ -86,6 +87,17 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  List<String> _getFolders() {
+    final folders = _bookmarks.map((b) => b.folder).toSet().toList();
+    folders.sort();
+    return ['全部', ...folders.where((f) => f != '全部')];
+  }
+
+  List<Bookmark> _getFilteredBookmarks() {
+    if (_selectedFolder == '全部') return _bookmarks;
+    return _bookmarks.where((b) => b.folder == _selectedFolder).toList();
+  }
+
   Future<void> _loadHistory() async {
     final list = await _storage.getHistory(max: 100);
     if (mounted) {
@@ -107,9 +119,13 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _addBookmark() async {
+    final folders = _getFolders().where((f) => f != '全部').toList();
     final result = await showDialog<Bookmark>(
       context: context,
-      builder: (ctx) => const AddBookmarkDialog(),
+      builder: (ctx) => AddBookmarkDialog(
+        initialFolder: _selectedFolder != '全部' ? _selectedFolder : null,
+        existingFolders: folders,
+      ),
     );
     if (result != null) {
       await _storage.addBookmark(result);
@@ -382,14 +398,68 @@ class _HomePageState extends State<HomePage>
     if (_bookmarks.isEmpty) {
       return _buildEmptyState();
     }
-    return ReorderableListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
-      itemCount: _bookmarks.length,
-      onReorder: _onReorder,
-      itemBuilder: (ctx, index) {
-        final bookmark = _bookmarks[index];
-        return _buildBookmarkTile(bookmark);
-      },
+    
+    final folders = _getFolders();
+    final filteredBookmarks = _getFilteredBookmarks();
+    
+    return Column(
+      children: [
+        if (folders.length > 1)
+          SizedBox(
+            height: 44,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: folders.length,
+              itemBuilder: (ctx, index) {
+                final folder = folders[index];
+                final isSelected = _selectedFolder == folder;
+                final count = folder == '全部' 
+                    ? _bookmarks.length 
+                    : _bookmarks.where((b) => b.folder == folder).length;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: Text('$folder ($count)'),
+                    selected: isSelected,
+                    onSelected: (selected) {
+                      setState(() => _selectedFolder = folder);
+                    },
+                    selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
+                    checkmarkColor: const Color(0xFF3457D5),
+                    labelStyle: TextStyle(
+                      color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
+                      fontSize: 13,
+                    ),
+                    side: BorderSide(
+                      color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        Expanded(
+          child: ReorderableListView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+            itemCount: filteredBookmarks.length,
+            onReorder: (oldIndex, newIndex) {
+              // 在筛选模式下禁用排序
+              if (_selectedFolder != '全部') return;
+              setState(() {
+                if (oldIndex < newIndex) newIndex -= 1;
+                final item = _bookmarks.removeAt(oldIndex);
+                _bookmarks.insert(newIndex, item);
+              });
+              _storage.saveBookmarks(_bookmarks);
+            },
+            itemBuilder: (ctx, index) {
+              final bookmark = filteredBookmarks[index];
+              return _buildBookmarkTile(bookmark);
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -446,11 +516,31 @@ class _HomePageState extends State<HomePage>
           color: titleColor,
         ),
       ),
-      subtitle: Text(
-        bookmark.url,
-        style: TextStyle(fontSize: 12, color: subtitleColor),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            bookmark.url,
+            style: TextStyle(fontSize: 12, color: subtitleColor),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (bookmark.folder != '默认')
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF3457D5).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  bookmark.folder,
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF3457D5)),
+                ),
+              ),
+            ),
+        ],
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -771,6 +861,8 @@ class _HomePageState extends State<HomePage>
   }
 
   void _showBookmarkMenu(Bookmark bookmark) {
+    final folders = _getFolders().where((f) => f != '全部').toList();
+    
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -789,6 +881,15 @@ class _HomePageState extends State<HomePage>
               },
             ),
             ListTile(
+              leading: const Icon(Icons.folder_outlined, color: Color(0xFF3457D5)),
+              title: const Text('移动到分组'),
+              trailing: Text(bookmark.folder, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _showMoveToFolderDialog(bookmark, folders);
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: const Text('删除收藏', style: TextStyle(color: Colors.red)),
               onTap: () {
@@ -798,6 +899,60 @@ class _HomePageState extends State<HomePage>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showMoveToFolderDialog(Bookmark bookmark, List<String> folders) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('移动到分组'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: folders.length,
+            itemBuilder: (ctx, index) {
+              final folder = folders[index];
+              final isSelected = bookmark.folder == folder;
+              return ListTile(
+                leading: Icon(
+                  isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  color: isSelected ? const Color(0xFF3457D5) : Colors.grey,
+                ),
+                title: Text(folder),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  if (folder != bookmark.folder) {
+                    // 创建新的bookmark对象并更新
+                    final updatedBookmarks = _bookmarks.map((b) {
+                      if (b.id == bookmark.id) {
+                        return Bookmark(
+                          id: b.id,
+                          title: b.title,
+                          url: b.url,
+                          createdAt: b.createdAt,
+                          folder: folder,
+                        );
+                      }
+                      return b;
+                    }).toList();
+                    await _storage.saveBookmarks(updatedBookmarks);
+                    await _loadBookmarks();
+                  }
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+        ],
       ),
     );
   }
