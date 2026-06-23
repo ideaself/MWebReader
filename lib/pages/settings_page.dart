@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/bookmark.dart';
 import '../models/dictionary.dart';
 import '../models/history_item.dart';
@@ -397,27 +398,22 @@ class _SettingsPageState extends State<SettingsPage> {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final fileName = 'netread_backup_$timestamp.json';
       
-      // 使用 file_picker 保存到用户选择的位置
-      final result = await FilePicker.platform.saveFile(
-        dialogTitle: '保存备份文件',
-        fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-      );
+      // 写入临时文件
+      final tempDir = await getTemporaryDirectory();
+      final file = File('${tempDir.path}/$fileName');
+      await file.writeAsString(jsonStr);
       
-      if (result != null) {
-        final file = File(result);
-        await file.writeAsString(jsonStr);
-        
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('已导出: $fileName'),
-              duration: const Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+      // 分享文件
+      await Share.shareXFiles([XFile(file.path)], text: '阅界数据备份');
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('已导出备份文件'),
+            duration: Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
