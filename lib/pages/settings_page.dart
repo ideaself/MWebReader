@@ -394,21 +394,30 @@ class _SettingsPageState extends State<SettingsPage> {
       };
       
       final jsonStr = const JsonEncoder.withIndent('  ').convert(data);
-      
-      // 保存到下载目录
-      final directory = await getApplicationDocumentsDirectory();
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final file = File('${directory.path}/netread_backup_$timestamp.json');
-      await file.writeAsString(jsonStr);
+      final fileName = 'netread_backup_$timestamp.json';
       
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('已导出到: ${file.path}'),
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      // 使用 file_picker 保存到用户选择的位置
+      final result = await FilePicker.platform.saveFile(
+        dialogTitle: '保存备份文件',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      
+      if (result != null) {
+        final file = File(result);
+        await file.writeAsString(jsonStr);
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('已导出: $fileName'),
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
