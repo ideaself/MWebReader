@@ -364,6 +364,7 @@ class _SettingsPageState extends State<SettingsPage> {
         }
         final stats = snapshot.data!;
         final totalSeconds = stats['totalSeconds'] ?? 0;
+        final totalWords = stats['totalWords'] ?? 0;
         final sessions = stats['sessions'] ?? 0;
         final articles = stats['articles'] ?? 0;
         
@@ -371,11 +372,14 @@ class _SettingsPageState extends State<SettingsPage> {
         final minutes = (totalSeconds % 3600) ~/ 60;
         final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
         
+        // 计算阅读速度（单词/分钟）
+        final wpm = totalSeconds > 0 ? (totalWords * 60 / totalSeconds).round() : 0;
+        
         // 今日阅读
         final today = DateTime.now().toIso8601String().substring(0, 10);
         final dailyStats = Map<String, dynamic>.from(stats['dailyStats'] ?? {});
-        final todaySeconds = dailyStats[today] ?? 0;
-        final todayMinutes = todaySeconds ~/ 60;
+        final todayData = Map<String, dynamic>.from(dailyStats[today] ?? {'seconds': 0, 'words': 0});
+        final todayMinutes = (todayData['seconds'] ?? 0) ~/ 60;
         
         return Container(
           margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -393,6 +397,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     _buildStatItem(Icons.access_time, '总时长', totalTime),
                     _buildStatItem(Icons.article_outlined, '文章数', '$articles'),
                     _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分'),
+                    _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟'),
                   ],
                 ),
                 const SizedBox(height: 12),

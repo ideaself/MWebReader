@@ -41,6 +41,7 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _showTranslation = false;
   Completer<List<dynamic>>? _translateCompleter;
   DateTime? _readingStartTime;
+  int _readWords = 0;
 
   static const String _jsInjection = r'''
 (function() {
@@ -543,7 +544,15 @@ class _ReaderPageState extends State<ReaderPage> {
     if (_readingStartTime != null) {
       final duration = DateTime.now().difference(_readingStartTime!);
       if (duration.inSeconds > 5) {
-        await _storage.recordReadingSession(duration.inSeconds);
+        // 获取页面单词数
+        try {
+          final result = await _controller.runJavaScriptReturningResult(
+            'document.body ? document.body.innerText.split(/\\s+/).filter(w => w.length > 0).length : 0'
+          );
+          _readWords = int.tryParse(result.toString()) ?? 0;
+        } catch (e) {}
+        
+        await _storage.recordReadingSession(duration.inSeconds, _readWords);
         await _storage.incrementArticleCount();
       }
     }

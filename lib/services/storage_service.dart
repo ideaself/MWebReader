@@ -304,6 +304,7 @@ class StorageService {
     if (json == null) {
       return {
         'totalSeconds': 0,
+        'totalWords': 0,
         'sessions': 0,
         'articles': 0,
         'dailyStats': {},
@@ -317,14 +318,18 @@ class StorageService {
     await prefs.setString(_readingStatsKey, jsonEncode(stats));
   }
 
-  Future<void> recordReadingSession(int seconds) async {
+  Future<void> recordReadingSession(int seconds, int words) async {
     final stats = await getReadingStats();
     stats['totalSeconds'] = (stats['totalSeconds'] ?? 0) + seconds;
+    stats['totalWords'] = (stats['totalWords'] ?? 0) + words;
     stats['sessions'] = (stats['sessions'] ?? 0) + 1;
     
     final today = DateTime.now().toIso8601String().substring(0, 10);
     final dailyStats = Map<String, dynamic>.from(stats['dailyStats'] ?? {});
-    dailyStats[today] = (dailyStats[today] ?? 0) + seconds;
+    final todayData = Map<String, dynamic>.from(dailyStats[today] ?? {'seconds': 0, 'words': 0});
+    todayData['seconds'] = (todayData['seconds'] ?? 0) + seconds;
+    todayData['words'] = (todayData['words'] ?? 0) + words;
+    dailyStats[today] = todayData;
     stats['dailyStats'] = dailyStats;
     
     await saveReadingStats(stats);
