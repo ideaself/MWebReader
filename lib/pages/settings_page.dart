@@ -40,6 +40,9 @@ class _SettingsPageState extends State<SettingsPage> {
   
   // Vocabulary count for stats
   int _vocabularyCount = 0;
+  
+  // Reading stats
+  Map<String, dynamic> _readingStats = {};
 
   @override
   void initState() {
@@ -62,6 +65,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final apiKey = await _storage.getDeepSeekApiKey();
     final darkMode = await _storage.getDarkMode();
     final vocabulary = await _storage.getVocabulary();
+    final stats = await _storage.getReadingStats();
     
     if (mounted) {
       setState(() {
@@ -73,6 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _apiKeyController.text = apiKey ?? '';
         _darkMode = darkMode;
         _vocabularyCount = vocabulary.length;
+        _readingStats = stats;
         _isLoading = false;
       });
     }
@@ -356,84 +361,52 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildReadingStats() {
-    return FutureBuilder<Map<String, dynamic>>(
-      future: _storage.getReadingStats(),
-      builder: (ctx, snapshot) {
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final stats = snapshot.data!;
-        final totalSeconds = stats['totalSeconds'] ?? 0;
-        final totalWords = stats['totalWords'] ?? 0;
-        final sessions = stats['sessions'] ?? 0;
-        final articles = stats['articles'] ?? 0;
-        
-        final hours = totalSeconds ~/ 3600;
-        final minutes = (totalSeconds % 3600) ~/ 60;
-        final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
-        
-        // 计算阅读速度（单词/分钟）
-        final wpm = totalSeconds > 0 ? (totalWords * 60 / totalSeconds).round() : 0;
-        
-        // 今日阅读
-        final today = DateTime.now().toIso8601String().substring(0, 10);
-        final dailyStats = Map<String, dynamic>.from(stats['dailyStats'] ?? {});
-        final todayData = Map<String, dynamic>.from(dailyStats[today] ?? {'seconds': 0, 'words': 0});
-        final todayMinutes = (todayData['seconds'] ?? 0) ~/ 60;
-        
-        return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+    final totalSeconds = _readingStats['totalSeconds'] ?? 0;
+    final totalWords = _readingStats['totalWords'] ?? 0;
+    final articles = _readingStats['articles'] ?? 0;
+    
+    final hours = totalSeconds ~/ 3600;
+    final minutes = (totalSeconds % 3600) ~/ 60;
+    final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
+    
+    // 计算阅读速度（单词/分钟）
+    final wpm = totalSeconds > 0 ? (totalWords * 60 / totalSeconds).round() : 0;
+    
+    // 今日阅读
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final dailyStats = Map<String, dynamic>.from(_readingStats['dailyStats'] ?? {});
+    final todayData = Map<String, dynamic>.from(dailyStats[today] ?? {'seconds': 0, 'words': 0});
+    final todayMinutes = (todayData['seconds'] ?? 0) ~/ 60;
+    
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildStatItem(Icons.access_time, '总时长', totalTime),
-                    _buildStatItem(Icons.article_outlined, '文章数', '$articles'),
-                    _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount'),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分'),
-                    _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟'),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF3457D5).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.today, size: 16, color: Color(0xFF3457D5)),
-                      const SizedBox(width: 8),
-                      Text(
-                        '今日阅读 $todayMinutes 分钟',
-                        style: const TextStyle(
-                          color: Color(0xFF3457D5),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _buildStatItem(Icons.access_time, '总时长', totalTime),
+                _buildStatItem(Icons.article_outlined, '文章数', '$articles'),
+                _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount'),
               ],
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分'),
+                _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟'),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
