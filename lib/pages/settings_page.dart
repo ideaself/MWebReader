@@ -373,57 +373,69 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildReadingStats() {
-    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
-    final textColor = _darkMode ? Colors.white : const Color(0xFF1A1A2E);
-    final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
-    
-    final totalSeconds = _readingStats['totalSeconds'] ?? 0;
-    final totalWords = _readingStats['totalWords'] ?? 0;
-    final articles = _readingStats['articles'] ?? 0;
-    
-    final hours = totalSeconds ~/ 3600;
-    final minutes = (totalSeconds % 3600) ~/ 60;
-    final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
-    
-    // 计算阅读速度（单词/分钟）
-    final wpm = totalSeconds > 0 ? (totalWords * 60 / totalSeconds).round() : 0;
-    
-    // 今日阅读
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final dailyStats = Map<String, dynamic>.from(_readingStats['dailyStats'] ?? {});
-    final todayData = Map<String, dynamic>.from(dailyStats[today] ?? {'seconds': 0, 'words': 0});
-    final todayMinutes = (todayData['seconds'] ?? 0) ~/ 60;
-    
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildStatItem(Icons.access_time, '总时长', totalTime, textColor, subtitleColor),
-                _buildStatItem(Icons.article_outlined, '文章数', '$articles', textColor, subtitleColor),
-                _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount', textColor, subtitleColor),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分', textColor, subtitleColor),
-                _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟', textColor, subtitleColor),
-              ],
-            ),
-          ],
+    try {
+      final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+      final textColor = _darkMode ? Colors.white : const Color(0xFF1A1A2E);
+      final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
+      
+      final totalSeconds = _readingStats['totalSeconds'] ?? 0;
+      final totalWords = _readingStats['totalWords'] ?? 0;
+      final articles = _readingStats['articles'] ?? 0;
+      
+      final hours = totalSeconds is int ? totalSeconds ~/ 3600 : 0;
+      final minutes = totalSeconds is int ? (totalSeconds % 3600) ~/ 60 : 0;
+      final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
+      
+      final wpm = totalSeconds > 0 ? (totalWords * 60 / totalSeconds).round() : 0;
+      
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final dailyStats = _readingStats['dailyStats'];
+      final Map<String, dynamic> safeDailyStats = dailyStats is Map ? Map<String, dynamic>.from(dailyStats) : {};
+      final todayData = safeDailyStats[today];
+      final Map<String, dynamic> safeTodayData = todayData is Map ? Map<String, dynamic>.from(todayData) : {};
+      final todayMinutes = ((safeTodayData['seconds'] ?? 0) as num).toInt() ~/ 60;
+      
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(12),
         ),
-      ),
-    );
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildStatItem(Icons.access_time, '总时长', totalTime, textColor, subtitleColor),
+                  _buildStatItem(Icons.article_outlined, '文章数', '$articles', textColor, subtitleColor),
+                  _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount', textColor, subtitleColor),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分', textColor, subtitleColor),
+                  _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟', textColor, subtitleColor),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Text('统计数据加载中...'),
+      );
+    }
   }
 
   Widget _buildStatItem(IconData icon, String label, String value, Color textColor, Color subtitleColor) {
