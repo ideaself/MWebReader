@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/bookmark.dart';
 import '../models/history_item.dart';
 import '../models/vocabulary_item.dart';
@@ -91,6 +92,16 @@ class _HomePageState extends State<HomePage>
     final folders = _bookmarks.map((b) => b.folder).toSet().toList();
     folders.sort();
     return ['全部', ...folders.where((f) => f != '全部')];
+  }
+
+  Future<void> _saveFolderOrder(List<String> order) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('folder_order', order);
+  }
+
+  Future<List<String>> _loadFolderOrder() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList('folder_order') ?? [];
   }
 
   List<Bookmark> _getFilteredBookmarks() {
@@ -406,48 +417,22 @@ class _HomePageState extends State<HomePage>
       children: [
         SizedBox(
           height: 44,
-          child: ListView.builder(
+          child: ReorderableListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: folders.length + 1,
-            itemBuilder: (ctx, index) {
-              if (index == folders.length) {
-                // 最后一个：添加新分组按钮
-                return Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: ActionChip(
-                    avatar: const Icon(Icons.add, size: 16, color: Color(0xFF3457D5)),
-                    label: const Text('新分组', style: TextStyle(fontSize: 13)),
-                    onPressed: _showCreateFolderDialog,
-                    side: BorderSide(color: Colors.grey.shade300),
-                  ),
-                );
-              }
-              final folder = folders[index];
-              final isSelected = _selectedFolder == folder;
-              final count = folder == '全部' 
-                  ? _bookmarks.length 
-                  : _bookmarks.where((b) => b.folder == folder).length;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  label: Text('$folder ($count)'),
-                  selected: isSelected,
-                  onSelected: (selected) {
-                    setState(() => _selectedFolder = folder);
-                  },
-                  selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
-                  checkmarkColor: const Color(0xFF3457D5),
-                  labelStyle: TextStyle(
-                    color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
-                    fontSize: 13,
-                  ),
-                  side: BorderSide(
-                    color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
-                  ),
-                ),
-              );
+            onReorder: (oldIndex, newIndex) {
+              setState(() {
+                if (oldIndex < newIndex) newIndex -= 1;
+                final foldersList = folders.where((f) => f != '全部').toList();
+                final item = foldersList.removeAt(oldIndex);
+                foldersList.insert(newIndex, item);
+                _saveFolderOrder(['全部', ...foldersList]);
+              });
             },
+            children: [
+              for (var index = 0; index < folders.length; index++)
+                _buildFolderChip(folders[index], index),
+            ],
           ),
         ),
         Expanded(
@@ -471,6 +456,116 @@ class _HomePageState extends State<HomePage>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildFolderChip(String folder, int index) {
+    final isSelected = _selectedFolder == folder;
+    final count = folder == '全部' 
+        ? _bookmarks.length 
+        : _bookmarks.where((b) => b.folder == folder).length;
+    
+    if (folder == '全部') {
+      return Padding(
+        key: ValueKey('folder_$folder'),
+        padding: const EdgeInsets.only(right: 8),
+        child: FilterChip(
+          label: Text('$folder ($count)'),
+          selected: isSelected,
+          onSelected: (selected) {
+            setState(() => _selectedFolder = folder);
+          },
+          selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
+          checkmarkColor: const Color(0xFF3457D5),
+          labelStyle: TextStyle(
+            color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
+            fontSize: 13,
+          ),
+          side: BorderSide(
+            color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
+          ),
+        ),
+      );
+    }
+    
+    return Padding(
+      key: ValueKey('folder_$folder'),
+      padding: const EdgeInsets.only(right: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilterChip(
+            label: Text('$folder ($count)'),
+            selected: isSelected,
+            onSelected: (selected) {
+              setState(() => _selectedFolder = folder);
+            },
+            selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
+            checkmarkColor: const Color(0xFF3457D5),
+            labelStyle: TextStyle(
+              color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
+              fontSize: 13,
+            ),
+            side: BorderSide(
+              color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
+            ),
+          ),
+          GestureDetector(
+            onTap: () => _showDeleteFolderDialog(folder),
+            child: Container(
+              width: 16,
+              height: 16,
+              margin: const EdgeInsets.only(left: 2),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.close, size: 12, color: Colors.grey.shade600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeleteFolderDialog(String folder) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('删除分组'),
+        content: Text('确定删除分组「$folder」吗？该分组下的收藏将移至"默认"分组。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              // 将该分组下的收藏移到默认分组
+              final updatedBookmarks = _bookmarks.map((b) {
+                if (b.folder == folder) {
+                  return Bookmark(
+                    id: b.id,
+                    title: b.title,
+                    url: b.url,
+                    createdAt: b.createdAt,
+                    folder: '默认',
+                  );
+                }
+                return b;
+              }).toList();
+              _storage.saveBookmarks(updatedBookmarks).then((_) {
+                _loadBookmarks();
+                setState(() => _selectedFolder = '全部');
+              });
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
     );
   }
 
