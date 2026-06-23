@@ -818,12 +818,27 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
+  Future<void> _onBackPressed() async {
+    if (await _controller.canGoBack()) {
+      await _controller.goBack();
+    } else {
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bgColor = _darkMode ? const Color(0xFF1A1A2E) : Colors.white;
     final textColor = _darkMode ? Colors.white : Colors.black87;
     
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          _onBackPressed();
+        }
+      },
+      child: Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
         backgroundColor: bgColor,
@@ -831,7 +846,7 @@ class _ReaderPageState extends State<ReaderPage> {
         scrolledUnderElevation: 1,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios, color: textColor),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _onBackPressed,
         ),
         title: Text(
           _currentTitle.isNotEmpty ? _currentTitle : widget.title,
@@ -900,6 +915,7 @@ class _ReaderPageState extends State<ReaderPage> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
