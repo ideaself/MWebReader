@@ -109,11 +109,30 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
                     borderSide: const BorderSide(color: Color(0xFF3457D5)),
                   ),
                 ),
-                items: allFolders.map((f) {
-                  return DropdownMenuItem(value: f, child: Text(f));
-                }).toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _selectedFolder = v);
+                items: [
+                  ...allFolders.map((f) {
+                    return DropdownMenuItem(value: f, child: Text(f));
+                  }),
+                  const DropdownMenuItem(
+                    value: '__new_folder__',
+                    child: Row(
+                      children: [
+                        Icon(Icons.add, size: 18, color: Color(0xFF3457D5)),
+                        SizedBox(width: 8),
+                        Text('新建分组...', style: TextStyle(color: Color(0xFF3457D5))),
+                      ],
+                    ),
+                  ),
+                ],
+                onChanged: (v) async {
+                  if (v == '__new_folder__') {
+                    final newFolder = await _showNewFolderDialog();
+                    if (newFolder != null && newFolder.isNotEmpty) {
+                      setState(() => _selectedFolder = newFolder);
+                    }
+                  } else if (v != null) {
+                    setState(() => _selectedFolder = v);
+                  }
                 },
               ),
               const SizedBox(height: 24),
@@ -181,5 +200,41 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
     _titleController.dispose();
     _urlController.dispose();
     super.dispose();
+  }
+
+  Future<String?> _showNewFolderDialog() async {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('新建分组'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: '输入分组名称',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop(controller.text.trim());
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF3457D5),
+            ),
+            child: const Text('确定', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 }

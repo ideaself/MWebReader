@@ -89,9 +89,10 @@ class _HomePageState extends State<HomePage>
   }
 
   List<String> _getFolders() {
-    final folders = _bookmarks.map((b) => b.folder).toSet().toList();
-    folders.sort();
-    return ['全部', ...folders.where((f) => f != '全部')];
+    // 获取所有有收藏的分组
+    final foldersWithBookmarks = _bookmarks.map((b) => b.folder).toSet().toList();
+    foldersWithBookmarks.sort();
+    return ['全部', ...foldersWithBookmarks.where((f) => f != '全部')];
   }
 
   Future<void> _saveFolderOrder(List<String> order) async {
@@ -465,106 +466,24 @@ class _HomePageState extends State<HomePage>
         ? _bookmarks.length 
         : _bookmarks.where((b) => b.folder == folder).length;
     
-    if (folder == '全部') {
-      return Padding(
-        key: ValueKey('folder_$folder'),
-        padding: const EdgeInsets.only(right: 8),
-        child: FilterChip(
-          label: Text('$folder ($count)'),
-          selected: isSelected,
-          onSelected: (selected) {
-            setState(() => _selectedFolder = folder);
-          },
-          selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
-          checkmarkColor: const Color(0xFF3457D5),
-          labelStyle: TextStyle(
-            color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
-            fontSize: 13,
-          ),
-          side: BorderSide(
-            color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
-          ),
-        ),
-      );
-    }
-    
     return Padding(
       key: ValueKey('folder_$folder'),
       padding: const EdgeInsets.only(right: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FilterChip(
-            label: Text('$folder ($count)'),
-            selected: isSelected,
-            onSelected: (selected) {
-              setState(() => _selectedFolder = folder);
-            },
-            selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
-            checkmarkColor: const Color(0xFF3457D5),
-            labelStyle: TextStyle(
-              color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
-              fontSize: 13,
-            ),
-            side: BorderSide(
-              color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
-            ),
-          ),
-          GestureDetector(
-            onTap: () => _showDeleteFolderDialog(folder),
-            child: Container(
-              width: 16,
-              height: 16,
-              margin: const EdgeInsets.only(left: 2),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.close, size: 12, color: Colors.grey.shade600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showDeleteFolderDialog(String folder) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('删除分组'),
-        content: Text('确定删除分组「$folder」吗？该分组下的收藏将移至"默认"分组。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              // 将该分组下的收藏移到默认分组
-              final updatedBookmarks = _bookmarks.map((b) {
-                if (b.folder == folder) {
-                  return Bookmark(
-                    id: b.id,
-                    title: b.title,
-                    url: b.url,
-                    createdAt: b.createdAt,
-                    folder: '默认',
-                  );
-                }
-                return b;
-              }).toList();
-              _storage.saveBookmarks(updatedBookmarks).then((_) {
-                _loadBookmarks();
-                setState(() => _selectedFolder = '全部');
-              });
-            },
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('删除'),
-          ),
-        ],
+      child: FilterChip(
+        label: Text('$folder ($count)'),
+        selected: isSelected,
+        onSelected: (selected) {
+          setState(() => _selectedFolder = folder);
+        },
+        selectedColor: const Color(0xFF3457D5).withValues(alpha: 0.15),
+        checkmarkColor: const Color(0xFF3457D5),
+        labelStyle: TextStyle(
+          color: isSelected ? const Color(0xFF3457D5) : Colors.black54,
+          fontSize: 13,
+        ),
+        side: BorderSide(
+          color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
+        ),
       ),
     );
   }
@@ -1070,8 +989,36 @@ class _HomePageState extends State<HomePage>
           width: double.maxFinite,
           child: ListView.builder(
             shrinkWrap: true,
-            itemCount: folders.length,
+            itemCount: folders.length + 1,
             itemBuilder: (ctx, index) {
+              if (index == folders.length) {
+                // 最后一项：新建分组
+                return ListTile(
+                  leading: const Icon(Icons.add_circle_outline, color: Color(0xFF3457D5)),
+                  title: const Text('新建分组...', style: TextStyle(color: Color(0xFF3457D5))),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    final newFolder = await _showNewFolderDialog();
+                    if (newFolder != null && newFolder.isNotEmpty) {
+                      // 移动到新分组
+                      final updatedBookmarks = _bookmarks.map((b) {
+                        if (b.id == bookmark.id) {
+                          return Bookmark(
+                            id: b.id,
+                            title: b.title,
+                            url: b.url,
+                            createdAt: b.createdAt,
+                            folder: newFolder,
+                          );
+                        }
+                        return b;
+                      }).toList();
+                      await _storage.saveBookmarks(updatedBookmarks);
+                      await _loadBookmarks();
+                    }
+                  },
+                );
+              }
               final folder = folders[index];
               final isSelected = bookmark.folder == folder;
               return ListTile(
@@ -1083,7 +1030,6 @@ class _HomePageState extends State<HomePage>
                 onTap: () async {
                   Navigator.of(ctx).pop();
                   if (folder != bookmark.folder) {
-                    // 创建新的bookmark对象并更新
                     final updatedBookmarks = _bookmarks.map((b) {
                       if (b.id == bookmark.id) {
                         return Bookmark(
@@ -1108,6 +1054,42 @@ class _HomePageState extends State<HomePage>
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<String?> _showNewFolderDialog() async {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('新建分组'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: '输入分组名称',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop(controller.text.trim());
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF3457D5),
+            ),
+            child: const Text('确定', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
