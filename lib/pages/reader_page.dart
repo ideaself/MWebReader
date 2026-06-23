@@ -793,7 +793,7 @@ class _ReaderPageState extends State<ReaderPage> {
                       child: Slider(
                         value: _fontSize,
                         min: 14,
-                        max: 30,
+                        max: 50,
                         divisions: 16,
                         activeColor: const Color(0xFF3457D5),
                         onChanged: (v) {
