@@ -889,13 +889,13 @@ class _SettingsPageState extends State<SettingsPage> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _darkMode ? const Color(0xFF2A2A3E) : Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
       child: ListTile(
         leading: const Icon(Icons.info_outline, color: Colors.black54),
-        title: const Text('关于网页角'),
-        subtitle: const Text('v1.5.0', style: TextStyle(fontSize: 12)),
+        title: const Text('关于阅界'),
+        subtitle: const Text('v1.7.9', style: TextStyle(fontSize: 12)),
         onTap: () {
           showDialog(
             context: context,
@@ -906,15 +906,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('网页角 - 专注网页阅读与翻译学习工具'),
+                  Text('阅界 - 专注网页阅读与翻译学习工具'),
                   SizedBox(height: 8),
                   Text('支持功能：', style: TextStyle(fontWeight: FontWeight.w600)),
-                  Text('• 收藏网页'),
+                  Text('• 收藏网页（分组管理）'),
                   Text('• 浏览历史记录'),
                   Text('• 单击单词查词典'),
                   Text('• 长按句子翻译'),
+                  Text('• 整页翻译（中英对照）'),
                   Text('• 字号 / 行距调节'),
+                  Text('• 桌面网站切换'),
+                  Text('• 夜间模式'),
+                  Text('• 阅读进度记忆'),
+                  Text('• 阅读时长统计'),
+                  Text('• 生词本'),
                   Text('• 本地 MDX 词典支持'),
+                  Text('• 数据导入导出'),
                   SizedBox(height: 8),
                   Text('在线词典：dictionaryapi.dev, Bing'),
                   Text('翻译服务：MyMemory, Google Translate, DeepSeek'),
