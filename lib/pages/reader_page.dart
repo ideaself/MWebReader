@@ -43,6 +43,7 @@ class _ReaderPageState extends State<ReaderPage> {
   DateTime? _readingStartTime;
   int _readWords = 0;
   bool _isOfflineSaved = false;
+  bool _desktopMode = false;
 
   static const String _jsInjection = r'''
 (function() {
@@ -348,6 +349,7 @@ class _ReaderPageState extends State<ReaderPage> {
     // 检查是否有离线内容
     final offlineHtml = await _storage.getOfflineContent(widget.url);
     if (offlineHtml != null && mounted) {
+      setState(() { _isOfflineSaved = true; });
       await _controller.loadHtmlString(offlineHtml);
     } else {
       await _controller.loadRequest(Uri.parse(widget.url));
@@ -595,6 +597,16 @@ class _ReaderPageState extends State<ReaderPage> {
         );
       }
     }
+  }
+
+  void _toggleDesktopMode() {
+    setState(() { _desktopMode = !_desktopMode; });
+    _controller.setUserAgent(
+      _desktopMode
+          ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          : null,
+    );
+    _controller.reload();
   }
 
   Future<void> _translatePage() async {
@@ -900,6 +912,22 @@ class _ReaderPageState extends State<ReaderPage> {
             ),
             tooltip: '整页翻译',
             onPressed: _translatePage,
+          ),
+          IconButton(
+            icon: Icon(
+              _desktopMode ? Icons.devices : Icons.devices_other,
+              color: _desktopMode ? const Color(0xFF3457D5) : textColor,
+            ),
+            tooltip: _desktopMode ? '移动版' : '桌面版',
+            onPressed: _toggleDesktopMode,
+          ),
+          IconButton(
+            icon: Icon(
+              _isOfflineSaved ? Icons.cloud_done : Icons.cloud_upload_outlined,
+              color: _isOfflineSaved ? const Color(0xFF2DB489) : textColor,
+            ),
+            tooltip: _isOfflineSaved ? '已离线' : '保存离线',
+            onPressed: _isOfflineSaved ? null : _saveOffline,
           ),
           IconButton(
             icon: const Icon(Icons.format_size, color: Color(0xFF3457D5)),
