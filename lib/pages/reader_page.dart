@@ -40,6 +40,7 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _isTranslating = false;
   bool _showTranslation = false;
   Completer<List<dynamic>>? _translateCompleter;
+  DateTime? _readingStartTime;
 
   static const String _jsInjection = r'''
 (function() {
@@ -251,6 +252,7 @@ class _ReaderPageState extends State<ReaderPage> {
     super.initState();
     _currentUrl = widget.url;
     _currentTitle = widget.title;
+    _readingStartTime = DateTime.now();
     _loadSettings();
     _initWebView();
   }
@@ -533,7 +535,18 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void dispose() {
     _saveScrollPosition();
+    _recordReadingTime();
     super.dispose();
+  }
+
+  Future<void> _recordReadingTime() async {
+    if (_readingStartTime != null) {
+      final duration = DateTime.now().difference(_readingStartTime!);
+      if (duration.inSeconds > 5) {
+        await _storage.recordReadingSession(duration.inSeconds);
+        await _storage.incrementArticleCount();
+      }
+    }
   }
 
   Future<void> _translatePage() async {

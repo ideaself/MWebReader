@@ -24,6 +24,7 @@ class StorageService {
   static const String _vocabularyKey = 'vocabulary';
   static const String _darkModeKey = 'dark_mode';
   static const String _readingProgressKey = 'reading_progress';
+  static const String _readingStatsKey = 'reading_stats';
 
   // Bookmarks
   Future<List<Bookmark>> getBookmarks() async {
@@ -294,6 +295,45 @@ class StorageService {
   Future<double?> getReadingPosition(String url) async {
     final progress = await getReadingProgress();
     return progress[url];
+  }
+
+  // Reading stats
+  Future<Map<String, dynamic>> getReadingStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_readingStatsKey);
+    if (json == null) {
+      return {
+        'totalSeconds': 0,
+        'sessions': 0,
+        'articles': 0,
+        'dailyStats': {},
+      };
+    }
+    return jsonDecode(json) as Map<String, dynamic>;
+  }
+
+  Future<void> saveReadingStats(Map<String, dynamic> stats) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_readingStatsKey, jsonEncode(stats));
+  }
+
+  Future<void> recordReadingSession(int seconds) async {
+    final stats = await getReadingStats();
+    stats['totalSeconds'] = (stats['totalSeconds'] ?? 0) + seconds;
+    stats['sessions'] = (stats['sessions'] ?? 0) + 1;
+    
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final dailyStats = Map<String, dynamic>.from(stats['dailyStats'] ?? {});
+    dailyStats[today] = (dailyStats[today] ?? 0) + seconds;
+    stats['dailyStats'] = dailyStats;
+    
+    await saveReadingStats(stats);
+  }
+
+  Future<void> incrementArticleCount() async {
+    final stats = await getReadingStats();
+    stats['articles'] = (stats['articles'] ?? 0) + 1;
+    await saveReadingStats(stats);
   }
 
   List<Bookmark> _getDefaultBookmarks() {

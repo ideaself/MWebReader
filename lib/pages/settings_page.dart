@@ -37,6 +37,9 @@ class _SettingsPageState extends State<SettingsPage> {
   
   // Dark mode
   bool _darkMode = false;
+  
+  // Vocabulary count for stats
+  int _vocabularyCount = 0;
 
   @override
   void initState() {
@@ -58,6 +61,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final transEngine = await _storage.getTranslationEngine();
     final apiKey = await _storage.getDeepSeekApiKey();
     final darkMode = await _storage.getDarkMode();
+    final vocabulary = await _storage.getVocabulary();
     
     if (mounted) {
       setState(() {
@@ -68,6 +72,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _transEngine = transEngine;
         _apiKeyController.text = apiKey ?? '';
         _darkMode = darkMode;
+        _vocabularyCount = vocabulary.length;
         _isLoading = false;
       });
     }
@@ -285,6 +290,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 _buildSectionTitle('外观'),
                 _buildDarkModeToggle(),
                 const SizedBox(height: 24),
+                _buildSectionTitle('阅读统计'),
+                _buildReadingStats(),
+                const SizedBox(height: 24),
                 _buildSectionTitle('数据备份'),
                 _buildBackupSection(),
                 const SizedBox(height: 24),
@@ -344,6 +352,97 @@ class _SettingsPageState extends State<SettingsPage> {
           color: _darkMode ? const Color(0xFFFFB74D) : Colors.grey,
         ),
       ),
+    );
+  }
+
+  Widget _buildReadingStats() {
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _storage.getReadingStats(),
+      builder: (ctx, snapshot) {
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final stats = snapshot.data!;
+        final totalSeconds = stats['totalSeconds'] ?? 0;
+        final sessions = stats['sessions'] ?? 0;
+        final articles = stats['articles'] ?? 0;
+        
+        final hours = totalSeconds ~/ 3600;
+        final minutes = (totalSeconds % 3600) ~/ 60;
+        final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
+        
+        // 今日阅读
+        final today = DateTime.now().toIso8601String().substring(0, 10);
+        final dailyStats = Map<String, dynamic>.from(stats['dailyStats'] ?? {});
+        final todaySeconds = dailyStats[today] ?? 0;
+        final todayMinutes = todaySeconds ~/ 60;
+        
+        return Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _buildStatItem(Icons.access_time, '总时长', totalTime),
+                    _buildStatItem(Icons.article_outlined, '文章数', '$articles'),
+                    _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF3457D5).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.today, size: 16, color: Color(0xFF3457D5)),
+                      const SizedBox(width: 8),
+                      Text(
+                        '今日阅读 $todayMinutes 分钟',
+                        style: const TextStyle(
+                          color: Color(0xFF3457D5),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildStatItem(IconData icon, String label, String value) {
+    return Column(
+      children: [
+        Icon(icon, size: 24, color: const Color(0xFF3457D5)),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF1A1A2E),
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: Colors.black54),
+        ),
+      ],
     );
   }
 
