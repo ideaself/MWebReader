@@ -42,7 +42,6 @@ class _ReaderPageState extends State<ReaderPage> {
   Completer<List<dynamic>>? _translateCompleter;
   DateTime? _readingStartTime;
   int _readWords = 0;
-  bool _isOfflineSaved = false;
   bool _desktopMode = false;
 
   static const String _jsInjection = r'''
@@ -346,14 +345,7 @@ class _ReaderPageState extends State<ReaderPage> {
         },
       );
     
-    // 检查是否有离线内容
-    final offlineHtml = await _storage.getOfflineContent(widget.url);
-    if (offlineHtml != null && mounted) {
-      setState(() { _isOfflineSaved = true; });
-      await _controller.loadHtmlString(offlineHtml);
-    } else {
-      await _controller.loadRequest(Uri.parse(widget.url));
-    }
+    await _controller.loadRequest(Uri.parse(widget.url));
   }
 
   Future<void> _recordHistory() async {
@@ -564,37 +556,6 @@ class _ReaderPageState extends State<ReaderPage> {
         
         await _storage.recordReadingSession(duration.inSeconds, _readWords);
         await _storage.incrementArticleCount();
-      }
-    }
-  }
-
-  Future<void> _saveOffline() async {
-    if (_isOfflineSaved) return;
-    
-    try {
-      final html = await _controller.runJavaScriptReturningResult('document.documentElement.outerHTML');
-      if (html != null) {
-        await _storage.saveOfflineContent(widget.url, html.toString());
-        setState(() { _isOfflineSaved = true; });
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('已保存离线阅读'),
-              duration: Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('保存失败: $e'),
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
       }
     }
   }
@@ -920,14 +881,6 @@ class _ReaderPageState extends State<ReaderPage> {
             ),
             tooltip: _desktopMode ? '移动版' : '桌面版',
             onPressed: _toggleDesktopMode,
-          ),
-          IconButton(
-            icon: Icon(
-              _isOfflineSaved ? Icons.cloud_done : Icons.cloud_upload_outlined,
-              color: _isOfflineSaved ? const Color(0xFF2DB489) : textColor,
-            ),
-            tooltip: _isOfflineSaved ? '已离线' : '保存离线',
-            onPressed: _isOfflineSaved ? null : _saveOffline,
           ),
           IconButton(
             icon: const Icon(Icons.format_size, color: Color(0xFF3457D5)),
