@@ -6,6 +6,7 @@ class Bookmark {
   final String url;
   final DateTime createdAt;
   final String folder;
+  final bool offline;
 
   Bookmark({
     required this.id,
@@ -13,6 +14,7 @@ class Bookmark {
     required this.url,
     required this.createdAt,
     this.folder = '默认',
+    this.offline = false,
   });
 
   Map<String, dynamic> toMap() {
@@ -22,6 +24,7 @@ class Bookmark {
       'url': url,
       'createdAt': createdAt.toIso8601String(),
       'folder': folder,
+      'offline': offline,
     };
   }
 
@@ -32,6 +35,7 @@ class Bookmark {
       url: map['url'] as String,
       createdAt: DateTime.parse(map['createdAt'] as String),
       folder: map['folder'] as String? ?? '默认',
+      offline: map['offline'] as bool? ?? false,
     );
   }
 

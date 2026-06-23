@@ -25,6 +25,7 @@ class StorageService {
   static const String _darkModeKey = 'dark_mode';
   static const String _readingProgressKey = 'reading_progress';
   static const String _readingStatsKey = 'reading_stats';
+  static const String _offlineContentKey = 'offline_content';
 
   // Bookmarks
   Future<List<Bookmark>> getBookmarks() async {
@@ -66,8 +67,12 @@ class StorageService {
 
   Future<void> addVocabulary(VocabularyItem item) async {
     final items = await getVocabulary();
-    items.insert(0, item);
-    await saveVocabulary(items);
+    // 去重：如果同一单词已存在，不重复添加
+    final exists = items.any((i) => i.word.toLowerCase() == item.word.toLowerCase());
+    if (!exists) {
+      items.insert(0, item);
+      await saveVocabulary(items);
+    }
   }
 
   Future<void> removeVocabulary(String id) async {
@@ -339,6 +344,55 @@ class StorageService {
     final stats = await getReadingStats();
     stats['articles'] = (stats['articles'] ?? 0) + 1;
     await saveReadingStats(stats);
+  }
+
+  // Offline content
+  Future<Map<String, String>> getOfflineContents() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_offlineContentKey);
+    if (json == null) return {};
+    final map = jsonDecode(json) as Map<String, dynamic>;
+    return map.map((k, v) => MapEntry(k, v as String));
+  }
+
+  Future<void> saveOfflineContent(String url, String html) async {
+    final contents = await getOfflineContents();
+    contents[url] = html;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_offlineContentKey, jsonEncode(contents));
+  }
+
+  Future<String?> getOfflineContent(String url) async {
+    final contents = await getOfflineContents();
+    return contents[url];
+  }
+
+  Future<void> removeOfflineContent(String url) async {
+    final contents = await getOfflineContents();
+    contents.remove(url);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_offlineContentKey, jsonEncode(contents));
+  }
+
+  Future<bool> hasOfflineContent(String url) async {
+    final contents = await getOfflineContents();
+    return contents.containsKey(url);
+  }
+
+  Future<void> cleanDuplicateVocabulary() async {
+    final items = await getVocabulary();
+    final seen = <String>{};
+    final unique = <VocabularyItem>[];
+    for (final item in items) {
+      final key = item.word.toLowerCase();
+      if (!seen.contains(key)) {
+        seen.add(key);
+        unique.add(item);
+      }
+    }
+    if (unique.length < items.length) {
+      await saveVocabulary(unique);
+    }
   }
 
   List<Bookmark> _getDefaultBookmarks() {

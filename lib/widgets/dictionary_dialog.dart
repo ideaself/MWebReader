@@ -198,8 +198,12 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
   }
 
   Future<void> _addVocabulary() async {
-    final word = _wordController.text.trim();
+    final word = _wordController.text.trim().toLowerCase();
     if (word.isEmpty) return;
+
+    // 检查是否已存在
+    final existing = await _storage.getVocabulary();
+    final alreadyExists = existing.any((item) => item.word.toLowerCase() == word);
 
     String definition = '';
     if (_localResult != null) {
@@ -225,8 +229,21 @@ class _DictionaryDialogState extends State<DictionaryDialog> {
       return;
     }
 
+    if (alreadyExists) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('「$word」已在生词本中'),
+            duration: const Duration(seconds: 1),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
     final item = VocabularyItem(
-      id: 'v_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'v_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecondsSinceEpoch}',
       word: word,
       definition: definition,
       createdAt: DateTime.now(),

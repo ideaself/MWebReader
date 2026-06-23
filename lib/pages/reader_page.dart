@@ -42,6 +42,7 @@ class _ReaderPageState extends State<ReaderPage> {
   Completer<List<dynamic>>? _translateCompleter;
   DateTime? _readingStartTime;
   int _readWords = 0;
+  bool _isOfflineSaved = false;
 
   static const String _jsInjection = r'''
 (function() {
@@ -342,8 +343,15 @@ class _ReaderPageState extends State<ReaderPage> {
         onMessageReceived: (msg) {
           _handleJavaScriptMessage(msg.message);
         },
-      )
-      ..loadRequest(Uri.parse(widget.url));
+      );
+    
+    // 检查是否有离线内容
+    final offlineHtml = await _storage.getOfflineContent(widget.url);
+    if (offlineHtml != null && mounted) {
+      await _controller.loadHtmlString(offlineHtml);
+    } else {
+      await _controller.loadRequest(Uri.parse(widget.url));
+    }
   }
 
   Future<void> _recordHistory() async {
@@ -554,6 +562,37 @@ class _ReaderPageState extends State<ReaderPage> {
         
         await _storage.recordReadingSession(duration.inSeconds, _readWords);
         await _storage.incrementArticleCount();
+      }
+    }
+  }
+
+  Future<void> _saveOffline() async {
+    if (_isOfflineSaved) return;
+    
+    try {
+      final html = await _controller.runJavaScriptReturningResult('document.documentElement.outerHTML');
+      if (html != null) {
+        await _storage.saveOfflineContent(widget.url, html.toString());
+        setState(() { _isOfflineSaved = true; });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('已保存离线阅读'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('保存失败: $e'),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     }
   }
