@@ -43,6 +43,9 @@ class _SettingsPageState extends State<SettingsPage> {
   
   // Reading stats
   Map<String, dynamic> _readingStats = {};
+  
+  // Desktop mode sites
+  List<String> _desktopModeSites = [];
 
   @override
   void initState() {
@@ -67,6 +70,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final darkMode = await _storage.getDarkMode();
       final vocabulary = await _storage.getVocabulary();
       final stats = await _storage.getReadingStats();
+      final desktopSites = await _storage.getDesktopModeSites();
       
       if (mounted) {
         setState(() {
@@ -79,6 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _darkMode = darkMode;
           _vocabularyCount = vocabulary.length;
           _readingStats = stats;
+          _desktopModeSites = desktopSites;
           _isLoading = false;
         });
       }
@@ -278,6 +283,70 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
+  Future<void> _addDesktopModeSite() async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('添加桌面端网站'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            hintText: '输入域名，如 www.zhihu.com',
+            border: OutlineInputBorder(),
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('添加'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed ?? false) {
+      final domain = controller.text.trim();
+      if (domain.isNotEmpty && !_desktopModeSites.contains(domain)) {
+        await _storage.addDesktopModeSite(domain);
+        await _loadSettings();
+      }
+    }
+  }
+
+  Future<void> _removeDesktopModeSite(String domain) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('删除桌面端网站'),
+        content: Text('确定删除「$domain」吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed ?? false) {
+      await _storage.removeDesktopModeSite(domain);
+      await _loadSettings();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bgColor = _darkMode ? const Color(0xFF1A1A2E) : const Color(0xFFF9F9FB);
@@ -304,6 +373,9 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 _buildSectionTitle('外观'),
                 _buildDarkModeToggle(),
+                const SizedBox(height: 24),
+                _buildSectionTitle('桌面端网站'),
+                _buildDesktopModeSites(),
                 const SizedBox(height: 24),
                 _buildSectionTitle('阅读统计'),
                 _buildReadingStats(),
@@ -368,6 +440,59 @@ class _SettingsPageState extends State<SettingsPage> {
           _darkMode ? Icons.dark_mode : Icons.light_mode,
           color: _darkMode ? const Color(0xFFFFB74D) : Colors.grey,
         ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopModeSites() {
+    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          if (_desktopModeSites.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Icon(Icons.devices, size: 40, color: Colors.black26),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '暂无桌面端网站',
+                    style: TextStyle(color: Colors.black45),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '添加的网站将自动以桌面模式加载',
+                    style: TextStyle(color: Colors.black38, fontSize: 12),
+                  ),
+                ],
+              ),
+            )
+          else
+            ..._desktopModeSites.map((domain) => ListTile(
+              leading: const Icon(Icons.language, color: Color(0xFF3457D5)),
+              title: Text(domain),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                onPressed: () => _removeDesktopModeSite(domain),
+              ),
+            )),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.add, color: Color(0xFF3457D5)),
+            title: const Text(
+              '添加桌面端网站',
+              style: TextStyle(color: Color(0xFF3457D5), fontWeight: FontWeight.w600),
+            ),
+            onTap: _addDesktopModeSite,
+          ),
+        ],
       ),
     );
   }
@@ -895,7 +1020,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListTile(
         leading: const Icon(Icons.info_outline, color: Colors.black54),
         title: const Text('关于阅界'),
-        subtitle: const Text('v1.7.9', style: TextStyle(fontSize: 12)),
+        subtitle: const Text('v1.8.2', style: TextStyle(fontSize: 12)),
         onTap: () {
           showDialog(
             context: context,

@@ -268,15 +268,22 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> _loadSettings() async {
-    final fontSize = await _storage.getFontSize();
-    final lineHeight = await _storage.getLineHeight();
+    final fontSize = await _storage.getSiteFontSize(_currentUrl);
+    final lineHeight = await _storage.getSiteLineHeight(_currentUrl);
     final darkMode = await _storage.getDarkMode();
+    final isDesktopSite = await _storage.isDesktopModeSite(_currentUrl);
     if (mounted) {
       setState(() {
         _fontSize = fontSize;
         _lineHeight = lineHeight;
         _darkMode = darkMode;
+        _desktopMode = isDesktopSite;
       });
+      if (_desktopMode) {
+        _controller.setUserAgent(
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        );
+      }
       Future.delayed(const Duration(milliseconds: 300), _injectStyles);
       Future.delayed(const Duration(milliseconds: 1200), _injectStyles);
       Future.delayed(const Duration(milliseconds: 3000), _injectStyles);
@@ -575,7 +582,17 @@ class _ReaderPageState extends State<ReaderPage> {
           ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
           : null,
     );
+    _saveDesktopModePreference();
     _controller.reload();
+  }
+
+  Future<void> _saveDesktopModePreference() async {
+    final domain = _extractDomain(_currentUrl);
+    if (_desktopMode) {
+      await _storage.addDesktopModeSite(domain);
+    } else {
+      await _storage.removeDesktopModeSite(domain);
+    }
   }
 
   Future<void> _translatePage() async {
@@ -768,7 +785,7 @@ class _ReaderPageState extends State<ReaderPage> {
                         onChanged: (v) {
                           setSheetState(() => _fontSize = v);
                           setState(() {});
-                          _storage.saveFontSize(v);
+                          _storage.saveSiteFontSize(_currentUrl, v);
                           _injectStyles();
                         },
                       ),
@@ -789,7 +806,7 @@ class _ReaderPageState extends State<ReaderPage> {
                         onChanged: (v) {
                           setSheetState(() => _lineHeight = v);
                           setState(() {});
-                          _storage.saveLineHeight(v);
+                          _storage.saveSiteLineHeight(_currentUrl, v);
                           _injectStyles();
                         },
                       ),

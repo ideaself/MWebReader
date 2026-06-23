@@ -26,6 +26,7 @@ class StorageService {
   static const String _readingProgressKey = 'reading_progress';
   static const String _readingStatsKey = 'reading_stats';
   static const String _offlineContentKey = 'offline_content';
+  static const String _desktopModeSitesKey = 'desktop_mode_sites';
 
   // Bookmarks
   Future<List<Bookmark>> getBookmarks() async {
@@ -249,7 +250,7 @@ class StorageService {
     }
   }
 
-  // Font size & line height
+  // Font size & line height (global defaults)
   Future<double> getFontSize({double defaultValue = 18.0}) async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getDouble(_fontSizeKey) ?? defaultValue;
@@ -268,6 +269,54 @@ class StorageService {
   Future<void> saveLineHeight(double lineHeight) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_lineHeightKey, lineHeight);
+  }
+
+  // Per-site font size
+  Future<Map<String, double>> getAllSiteFontSizes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString('site_font_sizes');
+    if (json == null) return {};
+    final map = jsonDecode(json) as Map<String, dynamic>;
+    return map.map((k, v) => MapEntry(k, (v as num).toDouble()));
+  }
+
+  Future<double> getSiteFontSize(String url, {double? defaultValue}) async {
+    final sites = await getAllSiteFontSizes();
+    final domain = _extractDomain(url);
+    if (sites.containsKey(domain)) return sites[domain]!;
+    return defaultValue ?? await getFontSize();
+  }
+
+  Future<void> saveSiteFontSize(String url, double fontSize) async {
+    final sites = await getAllSiteFontSizes();
+    final domain = _extractDomain(url);
+    sites[domain] = fontSize;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('site_font_sizes', jsonEncode(sites));
+  }
+
+  // Per-site line height
+  Future<Map<String, double>> getAllSiteLineHeights() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString('site_line_heights');
+    if (json == null) return {};
+    final map = jsonDecode(json) as Map<String, dynamic>;
+    return map.map((k, v) => MapEntry(k, (v as num).toDouble()));
+  }
+
+  Future<double> getSiteLineHeight(String url, {double? defaultValue}) async {
+    final sites = await getAllSiteLineHeights();
+    final domain = _extractDomain(url);
+    if (sites.containsKey(domain)) return sites[domain]!;
+    return defaultValue ?? await getLineHeight();
+  }
+
+  Future<void> saveSiteLineHeight(String url, double lineHeight) async {
+    final sites = await getAllSiteLineHeights();
+    final domain = _extractDomain(url);
+    sites[domain] = lineHeight;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('site_line_heights', jsonEncode(sites));
   }
 
   // Dark mode
@@ -416,5 +465,48 @@ class StorageService {
         createdAt: DateTime.now(),
       ),
     ];
+  }
+
+  // Desktop mode sites
+  Future<List<String>> getDesktopModeSites() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_desktopModeSitesKey);
+    if (json == null) return [];
+    final list = jsonDecode(json) as List<dynamic>;
+    return list.cast<String>();
+  }
+
+  Future<void> saveDesktopModeSites(List<String> sites) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_desktopModeSitesKey, jsonEncode(sites));
+  }
+
+  Future<void> addDesktopModeSite(String domain) async {
+    final sites = await getDesktopModeSites();
+    if (!sites.contains(domain)) {
+      sites.add(domain);
+      await saveDesktopModeSites(sites);
+    }
+  }
+
+  Future<void> removeDesktopModeSite(String domain) async {
+    final sites = await getDesktopModeSites();
+    sites.remove(domain);
+    await saveDesktopModeSites(sites);
+  }
+
+  Future<bool> isDesktopModeSite(String url) async {
+    final sites = await getDesktopModeSites();
+    final domain = _extractDomain(url);
+    return sites.contains(domain);
+  }
+
+  String _extractDomain(String url) {
+    try {
+      final uri = Uri.parse(url);
+      return uri.host;
+    } catch (e) {
+      return url;
+    }
   }
 }
