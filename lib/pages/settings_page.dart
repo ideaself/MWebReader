@@ -504,14 +504,11 @@ class _SettingsPageState extends State<SettingsPage> {
       final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
       
       final totalSeconds = _readingStats['totalSeconds'] ?? 0;
-      final totalWords = _readingStats['totalWords'] ?? 0;
       final articles = _readingStats['articles'] ?? 0;
       
       final hours = totalSeconds is int ? totalSeconds ~/ 3600 : 0;
       final minutes = totalSeconds is int ? (totalSeconds % 3600) ~/ 60 : 0;
       final totalTime = hours > 0 ? '$hours小时$minutes分钟' : '$minutes分钟';
-      
-      final wpm = totalSeconds > 0 ? (totalWords * 60 / totalSeconds).round() : 0;
       
       final today = DateTime.now().toIso8601String().substring(0, 10);
       final dailyStats = _readingStats['dailyStats'];
@@ -542,7 +539,6 @@ class _SettingsPageState extends State<SettingsPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  _buildStatItem(Icons.speed, '阅读速度', '$wpm词/分', textColor, subtitleColor),
                   _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟', textColor, subtitleColor),
                 ],
               ),
@@ -1020,7 +1016,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListTile(
         leading: const Icon(Icons.info_outline, color: Colors.black54),
         title: const Text('关于阅界'),
-        subtitle: const Text('v1.8.2', style: TextStyle(fontSize: 12)),
+        subtitle: const Text('v1.8.3', style: TextStyle(fontSize: 12)),
         onTap: () {
           showDialog(
             context: context,

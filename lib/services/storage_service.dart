@@ -319,6 +319,29 @@ class StorageService {
     await prefs.setString('site_line_heights', jsonEncode(sites));
   }
 
+  // Per-site zoom level
+  Future<Map<String, double>> getAllSiteZoomLevels() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString('site_zoom_levels');
+    if (json == null) return {};
+    final map = jsonDecode(json) as Map<String, dynamic>;
+    return map.map((k, v) => MapEntry(k, (v as num).toDouble()));
+  }
+
+  Future<double?> getSiteZoomLevel(String url) async {
+    final sites = await getAllSiteZoomLevels();
+    final domain = _extractDomain(url);
+    return sites[domain];
+  }
+
+  Future<void> saveSiteZoomLevel(String url, double zoomLevel) async {
+    final sites = await getAllSiteZoomLevels();
+    final domain = _extractDomain(url);
+    sites[domain] = zoomLevel;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('site_zoom_levels', jsonEncode(sites));
+  }
+
   // Dark mode
   Future<bool> getDarkMode() async {
     final prefs = await SharedPreferences.getInstance();

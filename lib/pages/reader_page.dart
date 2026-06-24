@@ -22,7 +22,7 @@ class ReaderPage extends StatefulWidget {
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
-class _ReaderPageState extends State<ReaderPage> {
+class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   late WebViewController _controller;
   final _storage = StorageService();
   final _translationService = TranslationService();
@@ -41,8 +41,10 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _showTranslation = false;
   Completer<List<dynamic>>? _translateCompleter;
   DateTime? _readingStartTime;
-  int _readWords = 0;
+  Timer? _statsTimer;
+  bool _articleCounted = false;
   bool _desktopMode = false;
+  double _zoomLevel = 1.0;
 
   static const String _jsInjection = r'''
 (function() {
@@ -260,9 +262,11 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentUrl = widget.url;
     _currentTitle = widget.title;
     _readingStartTime = DateTime.now();
+    _statsTimer = Timer.periodic(const Duration(seconds: 30), (_) => _flushReadingStats());
     _loadSettings();
     _initWebView();
   }
@@ -272,12 +276,14 @@ class _ReaderPageState extends State<ReaderPage> {
     final lineHeight = await _storage.getSiteLineHeight(_currentUrl);
     final darkMode = await _storage.getDarkMode();
     final isDesktopSite = await _storage.isDesktopModeSite(_currentUrl);
+    final savedZoom = await _storage.getSiteZoomLevel(_currentUrl);
     if (mounted) {
       setState(() {
         _fontSize = fontSize;
         _lineHeight = lineHeight;
         _darkMode = darkMode;
         _desktopMode = isDesktopSite;
+        if (savedZoom != null) _zoomLevel = savedZoom;
       });
       if (_desktopMode) {
         _controller.setUserAgent(
@@ -287,6 +293,9 @@ class _ReaderPageState extends State<ReaderPage> {
       Future.delayed(const Duration(milliseconds: 300), _injectStyles);
       Future.delayed(const Duration(milliseconds: 1200), _injectStyles);
       Future.delayed(const Duration(milliseconds: 3000), _injectStyles);
+      if (savedZoom != null && savedZoom != 1.0) {
+        Future.delayed(const Duration(milliseconds: 1500), _applyZoom);
+      }
     }
   }
 
@@ -331,6 +340,7 @@ class _ReaderPageState extends State<ReaderPage> {
             }
             // 添加滚动监听保存进度
             _setupScrollListener();
+            _setupZoomListener();
             if (mounted) {
               setState(() {
                 _isLoading = false;
@@ -502,6 +512,69 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
+  Future<void> _applyZoom() async {
+    try {
+      final zoomStr = _zoomLevel.toStringAsFixed(2);
+      await _controller.runJavaScript('''
+        (function() {
+          document.body.style.transformOrigin = '0 0';
+          document.body.style.transform = 'scale($zoomStr)';
+          document.body.setAttribute('data-zoom', $zoomStr);
+        })();
+      ''');
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _setupZoomListener() async {
+    try {
+      await _controller.runJavaScript('''
+        (function() {
+          if (window.__zoomListenerAdded__) return;
+          window.__zoomListenerAdded__ = true;
+          var initDist = 0;
+          var baseZoom = parseFloat(document.body.getAttribute('data-zoom')) || 1.0;
+          function dist(t) {
+            var dx = t[0].clientX - t[1].clientX;
+            var dy = t[0].clientY - t[1].clientY;
+            return Math.sqrt(dx*dx + dy*dy);
+          }
+          function applyZoom(z) {
+            z = Math.max(0.3, Math.min(5.0, z));
+            document.body.style.transformOrigin = '0 0';
+            document.body.style.transform = 'scale(' + z + ')';
+            document.body.setAttribute('data-zoom', z);
+          }
+          document.addEventListener('touchstart', function(e) {
+            if (e.touches.length === 2) {
+              initDist = dist(e.touches);
+              baseZoom = parseFloat(document.body.getAttribute('data-zoom')) || 1.0;
+            }
+          }, {passive: true});
+          document.addEventListener('touchmove', function(e) {
+            if (e.touches.length === 2 && initDist > 0) {
+              e.preventDefault();
+              var curDist = dist(e.touches);
+              var scale = curDist / initDist;
+              applyZoom(baseZoom * scale);
+            }
+          }, {passive: false});
+          document.addEventListener('touchend', function(e) {
+            if (e.touches.length < 2 && initDist > 0) {
+              var z = parseFloat(document.body.getAttribute('data-zoom')) || 1.0;
+              initDist = 0;
+              ReaderChannel.postMessage(JSON.stringify({type: 'zoom', scale: z}));
+            }
+          }, {passive: true});
+          applyZoom(baseZoom);
+        })();
+      ''');
+    } catch (e) {
+      // ignore
+    }
+  }
+
   Future<void> _saveScrollPosition() async {
     try {
       final result = await _controller.runJavaScriptReturningResult('window.scrollY || window.pageYOffset || 0');
@@ -551,27 +624,32 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _flushReadingStats();
+      _saveScrollPosition();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _statsTimer?.cancel();
+    _flushReadingStats();
     _saveScrollPosition();
-    _recordReadingTime();
     super.dispose();
   }
 
-  Future<void> _recordReadingTime() async {
-    if (_readingStartTime != null) {
-      final duration = DateTime.now().difference(_readingStartTime!);
-      if (duration.inSeconds > 5) {
-        // 获取页面单词数
-        try {
-          final result = await _controller.runJavaScriptReturningResult(
-            'document.body ? document.body.innerText.split(/\\s+/).filter(w => w.length > 0).length : 0'
-          );
-          _readWords = int.tryParse(result.toString()) ?? 0;
-        } catch (e) {}
-        
-        await _storage.recordReadingSession(duration.inSeconds, _readWords);
-        await _storage.incrementArticleCount();
-      }
+  Future<void> _flushReadingStats() async {
+    if (_readingStartTime == null) return;
+    final elapsed = DateTime.now().difference(_readingStartTime!);
+    if (elapsed.inSeconds < 10) return;
+    final seconds = elapsed.inSeconds;
+    _readingStartTime = DateTime.now();
+    await _storage.recordReadingSession(seconds, 0);
+    if (!_articleCounted) {
+      _articleCounted = true;
+      await _storage.incrementArticleCount();
     }
   }
 
@@ -844,6 +922,12 @@ class _ReaderPageState extends State<ReaderPage> {
         final position = (data['position'] as num).toDouble();
         _scrollPosition = position;
         _storage.saveReadingProgress(_currentUrl, position);
+      } else if (type == 'zoom') {
+        final scale = (data['scale'] as num).toDouble();
+        if (mounted) {
+          setState(() { _zoomLevel = scale; });
+          _storage.saveSiteZoomLevel(_currentUrl, scale);
+        }
       } else if (type == 'translate_batch') {
         final batchData = data['data'] as List?;
         if (batchData != null && _translateCompleter != null && !_translateCompleter!.isCompleted) {
@@ -929,7 +1013,7 @@ class _ReaderPageState extends State<ReaderPage> {
       body: Stack(
         children: [
           WebViewWidget(controller: _controller),
-          // 底部两个开关按钮：跳转 + 选词
+          // 底部开关按钮：跳转 + 选词
           Positioned(
             left: 12,
             bottom: 32,
