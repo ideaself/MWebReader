@@ -524,23 +524,16 @@ class _SettingsPageState extends State<SettingsPage> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildStatItem(Icons.access_time, '总时长', totalTime, textColor, subtitleColor),
-                  _buildStatItem(Icons.article_outlined, '文章数', '$articles', textColor, subtitleColor),
-                  _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount', textColor, subtitleColor),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟', textColor, subtitleColor),
-                ],
+              _buildStatItem(Icons.article_outlined, '文章数', '$articles', textColor, subtitleColor),
+              _buildStatItem(Icons.bookmark_outline, '生词数', '$_vocabularyCount', textColor, subtitleColor),
+              _buildStatItem(Icons.timer_outlined, '今日', '$todayMinutes分钟', textColor, subtitleColor),
+              GestureDetector(
+                onTap: () => _showDailyChart(safeDailyStats),
+                child: _buildStatItem(Icons.access_time, '总时长', totalTime, textColor, subtitleColor),
               ),
             ],
           ),
@@ -557,6 +550,139 @@ class _SettingsPageState extends State<SettingsPage> {
         child: const Text('统计数据加载中...'),
       );
     }
+  }
+
+  void _showDailyChart(Map<String, dynamic> dailyStats) {
+    final sortedKeys = dailyStats.keys.toList()..sort();
+    if (sortedKeys.isEmpty) return;
+
+    int page = (sortedKeys.length / 7).ceil() - 1;
+    if (page < 0) page = 0;
+    final totalPages = sortedKeys.isEmpty ? 1 : (sortedKeys.length / 7).ceil();
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final start = page * 7;
+            final end = (start + 7).clamp(0, sortedKeys.length);
+            final pageKeys = sortedKeys.sublist(start, end);
+
+            final maxSeconds = pageKeys.fold<int>(0, (max, key) {
+              final d = dailyStats[key];
+              final s = d is Map ? ((d['seconds'] ?? 0) as num).toInt() : 0;
+              return s > max ? s : max;
+            });
+
+            return Container(
+              height: 320,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              decoration: BoxDecoration(
+                color: _darkMode ? const Color(0xFF2A2A3E) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 16),
+                ],
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 12),
+                  Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '每日阅读时长',
+                    style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600,
+                      color: _darkMode ? Colors.white : const Color(0xFF1A1A2E),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: pageKeys.isEmpty
+                        ? const Center(child: Text('暂无数据'))
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: pageKeys.map((key) {
+                              final d = dailyStats[key];
+                              final s = d is Map ? ((d['seconds'] ?? 0) as num).toInt() : 0;
+                              final m = s ~/ 60;
+                              final ratio = maxSeconds > 0 ? s / maxSeconds : 0.0;
+                              final label = key.substring(5);
+                              return Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        '$m',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: subtitleColor,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Container(
+                                        height: ratio * 160,
+                                        constraints: const BoxConstraints(minHeight: 2),
+                                        decoration: BoxDecoration(
+                                          color: s > 0 ? const Color(0xFF3457D5) : Colors.grey.shade200,
+                                          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: subtitleColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (totalPages > 1)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.chevron_left, size: 28),
+                          onPressed: page > 0 ? () => setSheetState(() => page--) : null,
+                        ),
+                        Text(
+                          '${page * 7 + 1}-${end} / ${sortedKeys.length}',
+                          style: TextStyle(fontSize: 13, color: subtitleColor),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right, size: 28),
+                          onPressed: page < totalPages - 1 ? () => setSheetState(() => page++) : null,
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Widget _buildStatItem(IconData icon, String label, String value, Color textColor, Color subtitleColor) {
@@ -633,20 +759,25 @@ class _SettingsPageState extends State<SettingsPage> {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final fileName = 'netread_backup_$timestamp.json';
       
-      // 写入临时文件
-      final tempDir = await getTemporaryDirectory();
-      final file = File('${tempDir.path}/$fileName');
+      // 保存到 Download 目录
+      final downloadDir = Directory('/storage/emulated/0/Download');
+      if (!await downloadDir.exists()) {
+        await downloadDir.create(recursive: true);
+      }
+      final file = File('${downloadDir.path}/$fileName');
       await file.writeAsString(jsonStr);
-      
-      // 分享文件
-      await Share.shareXFiles([XFile(file.path)], text: '阅界数据备份');
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('已导出备份文件'),
-            duration: Duration(seconds: 2),
+          SnackBar(
+            content: Text('已保存到 Download/$fileName'),
+            duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: '分享',
+              textColor: const Color(0xFF3457D5),
+              onPressed: () => Share.shareXFiles([XFile(file.path)], text: '阅界数据备份'),
+            ),
           ),
         );
       }

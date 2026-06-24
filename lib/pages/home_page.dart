@@ -51,12 +51,15 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  int _lastTabIndex = 0;
+
   void _onTabChanged() {
-    if (_tabController.indexIsChanging) {
+    if (_tabController.index != _lastTabIndex) {
+      _lastTabIndex = _tabController.index;
       setState(() {});
-      if (_tabController.index == 2) {
-        _loadVocabulary();
-      }
+    }
+    if (_tabController.index == 2) {
+      _loadVocabulary();
     }
   }
 
