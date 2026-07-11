@@ -128,12 +128,52 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     var text = textNode.textContent || '';
     var pos = range.startOffset;
     var start = pos;
-    while (start > 0 && !/[.!?\u3002\uff01\uff1f\n]/.test(text[start - 1])) start--;
+    // 移除换行符判断，只保留句号、问号、感叹号等真正的句子结束符
+    while (start > 0 && !/[.!?\u3002\uff01\uff1f]/.test(text[start - 1])) start--;
     var end = pos;
-    while (end < text.length && !/[.!?\u3002\uff01\uff1f\n]/.test(text[end])) end++;
+    while (end < text.length && !/[.!?\u3002\uff01\uff1f]/.test(text[end])) end++;
     if (end < text.length) end++;
-    var sentence = text.substring(start, end).trim();
+    var sentence = text.substring(start, end).trim().replace(/\s+/g, ' ');
     return sentence && sentence.length > 2 ? {sentence: sentence, node: textNode, start: start, end: end} : null;
+  }
+
+  // 获取句子周围的上下文（前后各取一个段落）
+  function getContextAroundSentence(sentence) {
+    var paragraphs = document.querySelectorAll('p, div, li, article, section');
+    var contextParts = [];
+    var found = false;
+
+    for (var i = 0; i < paragraphs.length; i++) {
+      var p = paragraphs[i];
+      var pText = (p.innerText || p.textContent || '').trim();
+
+      if (pText.indexOf(sentence) >= 0) {
+        found = true;
+        // 取前一个段落
+        if (i > 0) {
+          var prevText = (paragraphs[i - 1].innerText || paragraphs[i - 1].textContent || '').trim();
+          if (prevText.length > 10) {
+            contextParts.push('[前文] ' + prevText.substring(0, 200));
+          }
+        }
+        // 当前段落
+        contextParts.push('[当前] ' + pText);
+        // 取后一个段落
+        if (i < paragraphs.length - 1) {
+          var nextText = (paragraphs[i + 1].innerText || paragraphs[i + 1].textContent || '').trim();
+          if (nextText.length > 10) {
+            contextParts.push('[后文] ' + nextText.substring(0, 200));
+          }
+        }
+        break;
+      }
+    }
+
+    if (!found && contextParts.length === 0) {
+      contextParts.push('[当前] ' + sentence);
+    }
+
+    return contextParts.join('\n\n');
   }
 
   function sendWord(text) {
@@ -143,11 +183,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     ReaderChannel.postMessage(JSON.stringify({type: 'word', text: text}));
   }
 
-  function sendSentence(text) {
+  function sendSentence(text, context) {
     var now = Date.now();
     if (now < dialogCooldown) return;
     dialogCooldown = now + 800;
-    ReaderChannel.postMessage(JSON.stringify({type: 'sentence', text: text}));
+    var msg = {type: 'sentence', text: text};
+    if (context) {
+      msg.context = context;
+    }
+    ReaderChannel.postMessage(JSON.stringify(msg));
   }
 
   document.addEventListener('click', function(e) {
@@ -171,7 +215,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       if (isSingleWord) {
         sendWord(cleaned);
       } else {
-        sendSentence(cleaned);
+        var context = getContextAroundSentence(cleaned);
+        sendSentence(cleaned, context);
       }
       return;
     }
@@ -189,7 +234,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     var result = getSentenceAtPoint(e.clientX, e.clientY);
     if (result) {
       highlightText(result.node, result.start, result.end, 'rgba(52, 87, 213, 0.2)', '#E88D2E');
-      sendSentence(result.sentence);
+      var context = getContextAroundSentence(result.sentence);
+      sendSentence(result.sentence, context);
     }
   });
 
@@ -210,7 +256,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       var result = getSentenceAtPoint(touch.clientX, touch.clientY);
       if (result) {
         highlightText(result.node, result.start, result.end, 'rgba(52, 87, 213, 0.2)', '#E88D2E');
-        sendSentence(result.sentence);
+        var context = getContextAroundSentence(result.sentence);
+        sendSentence(result.sentence, context);
       } else {
         var wordResult = getWordAtPoint(touch.clientX, touch.clientY);
         if (wordResult) {
@@ -251,7 +298,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         if (isSingleWord) {
           sendWord(cleaned);
         } else {
-          sendSentence(cleaned);
+          var context = getContextAroundSentence(cleaned);
+          sendSentence(cleaned, context);
         }
       }
     }, 300);
@@ -914,9 +962,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         ).then((_) => _clearHighlight());
       } else if (type == 'sentence') {
         final text = data['text'] as String;
+        final contextText = data['context'] as String?;
         showDialog(
           context: context,
-          builder: (ctx) => TranslationDialog(text: text),
+          builder: (ctx) => TranslationDialog(text: text, contextText: contextText),
         ).then((_) => _clearHighlight());
       } else if (type == 'scroll') {
         final position = (data['position'] as num).toDouble();

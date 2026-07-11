@@ -357,87 +357,101 @@ class _BookReaderPageState extends State<BookReaderPage> {
   function getSentenceAtPoint(x, y) {
     var range = getRangeAtPoint(x, y);
     if (!range) return null;
-    var startNode = range.startContainer;
-    if (!startNode || startNode.nodeType !== 3) return null;
-    var startOffset = range.startOffset;
-    var text = startNode.nodeValue;
+    var node = range.startContainer;
+    var offset = range.startOffset;
+
+    // 如果是元素节点，查找对应的文本节点
+    if (node && node.nodeType !== 3) {
+      if (node.childNodes && node.childNodes.length > 0) {
+        var idx = Math.min(offset, node.childNodes.length - 1);
+        for (var i = idx; i >= 0; i--) {
+          if (node.childNodes[i].nodeType === 3) {
+            node = node.childNodes[i];
+            offset = node.nodeValue.length;
+            break;
+          }
+        }
+        if (node.nodeType !== 3) {
+          var walker = document.createTreeWalker(range.startContainer, NodeFilter.SHOW_TEXT);
+          var first = walker.nextNode();
+          if (first) {
+            node = first;
+            offset = 0;
+          } else {
+            return null;
+          }
+        }
+      } else {
+        return null;
+      }
+    }
+
+    if (!node || node.nodeType !== 3) return null;
+    var text = node.nodeValue;
     if (!text) return null;
 
-    var container = getBlockContainer(startNode);
-    if (!container) return null;
-
-    // 收集块内所有文本节点，找到当前节点在其中的索引
-    var textNodes = collectTextNodes(container);
-    var curIdx = textNodes.indexOf(startNode);
-    if (curIdx < 0) {
-      // fallback：只用当前节点
-      textNodes = [startNode];
-      curIdx = 0;
+    // 获取块级容器
+    var container = node.parentNode;
+    while (container && container.parentNode) {
+      var tag = container.tagName;
+      if (tag === 'P' || tag === 'DIV' || tag === 'LI' || tag === 'BLOCKQUOTE' ||
+          tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6' ||
+          tag === 'ARTICLE' || tag === 'SECTION' || tag === 'BODY') {
+        break;
+      }
+      container = container.parentNode;
     }
+    if (!container) container = document.body;
 
-    // 向后扩展（从当前节点往后）
-    var parts = [];
-    var reachedEnd = false;
-
-    // 当前节点前半（从 startIdx 向左到句首）
-    var leftStart = startOffset;
-    while (leftStart > 0 && !isSentenceEnd(text.charAt(leftStart - 1))) leftStart--;
-    // 当前节点后半（从 startOffset 向右到句末）
-    var rightEnd = startOffset;
-    while (rightEnd < text.length && !isSentenceEnd(text.charAt(rightEnd))) rightEnd++;
-    // 如果在句末字符，把它也包含
-    if (rightEnd < text.length && isSentenceEnd(text.charAt(rightEnd))) {
-      rightEnd++;
-      reachedEnd = true;
-    } else if (rightEnd === text.length) {
-      reachedEnd = true;
-    }
-
-    // 当前节点的片段
-    var currentPart = text.substring(leftStart, rightEnd);
-    parts.push(currentPart);
-
-    // 向后扩展更多节点（直到找到句子结束符）
-    if (!reachedEnd) {
-      for (var i = curIdx + 1; i < textNodes.length; i++) {
-        var nxt = textNodes[i].nodeValue || '';
-        var j = 0;
-        while (j < nxt.length && !isSentenceEnd(nxt.charAt(j))) j++;
-        if (j < nxt.length) {
-          // 包含结束符
-          parts.push(nxt.substring(0, j + 1));
-          reachedEnd = true;
-          break;
-        } else {
-          parts.push(nxt);
+    // 收集容器内所有文本
+    var fullText = '';
+    var textNodesArr = [];
+    var walker2 = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+      acceptNode: function(n) {
+        var p = n.parentNode;
+        while (p && p !== container) {
+          if (p.nodeType === 1 && (p.style.display === 'none' || p.hidden)) return NodeFilter.FILTER_REJECT;
+          p = p.parentNode;
         }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var cur;
+    while (cur = walker2.nextNode()) {
+      textNodesArr.push({ node: cur, startIdx: fullText.length });
+      fullText += cur.nodeValue;
+    }
+
+    // 找到点击位置在 fullText 中的索引
+    var clickIdx = -1;
+    for (var j = 0; j < textNodesArr.length; j++) {
+      if (textNodesArr[j].node === node) {
+        clickIdx = textNodesArr[j].startIdx + offset;
+        break;
       }
     }
+    if (clickIdx < 0) return null;
 
-    // 向前扩展前半部分（当前节点之前的文本节点，直到句子开头）
-    var frontParts = [];
-    var frontReached = (leftStart === 0 && text.charAt(0) && isSentenceEnd(text.charAt(0)));
-    if (leftStart === 0) {
-      for (var k = curIdx - 1; k >= 0; k--) {
-        var prev = textNodes[k].nodeValue || '';
-        var m = prev.length - 1;
-        while (m >= 0 && !isSentenceEnd(prev.charAt(m))) m--;
-        if (m >= 0) {
-          // 包含这个句子结束符之后的内容
-          frontParts.unshift(prev.substring(m + 1));
-          frontReached = true;
-          break;
-        } else {
-          frontParts.unshift(prev);
-        }
-      }
+    // 向左找句首
+    var leftIdx = clickIdx;
+    while (leftIdx > 0) {
+      if (isSentenceEnd(fullText.charAt(leftIdx - 1))) break;
+      leftIdx--;
     }
 
-    var sentence = (frontParts.join('') + parts.join('')).trim();
-    // 清理多余空白
+    // 向右找句末
+    var rightIdx = clickIdx;
+    while (rightIdx < fullText.length) {
+      if (isSentenceEnd(fullText.charAt(rightIdx))) {
+        rightIdx++;
+        break;
+      }
+      rightIdx++;
+    }
+
+    var sentence = fullText.substring(leftIdx, rightIdx).trim();
     sentence = sentence.replace(/\s+/g, ' ').trim();
-    if (sentence.length < 3) return null;
-    return sentence;
+    return sentence.length > 3 ? sentence : null;
   }
 
   // 获取单词（用于查词）
@@ -469,23 +483,28 @@ class _BookReaderPageState extends State<BookReaderPage> {
     } catch (err) {}
   }
 
-  // 创建可视化句子高亮：用 <span class="reader-sentence-hl"> 包裹
+  // 创建可视化句子高亮：使用 selection 高亮
   function highlightSentenceAt(x, y) {
     clearHighlight();
+    var sentence = getSentenceAtPoint(x, y);
+    if (!sentence) return null;
+
+    // 获取句子的 range 用于高亮
     var range = getRangeAtPoint(x, y);
-    if (!range) return null;
+    if (!range) return sentence;
+
     var startNode = range.startContainer;
-    if (!startNode || startNode.nodeType !== 3) return null;
+    if (!startNode || startNode.nodeType !== 3) return sentence;
     var startOffset = range.startOffset;
     var text = startNode.nodeValue;
-    if (!text) return null;
+    if (!text) return sentence;
 
     var container = getBlockContainer(startNode);
-    if (!container) return null;
+    if (!container) return sentence;
 
     var textNodes = collectTextNodes(container);
     var curIdx = textNodes.indexOf(startNode);
-    if (curIdx < 0) return null;
+    if (curIdx < 0) return sentence;
 
     // 在 startNode 中找句子起点
     var ls = startOffset;
@@ -530,44 +549,23 @@ class _BookReaderPageState extends State<BookReaderPage> {
       }
     }
 
-    // 用 span 包裹每个范围
+    // 使用 selection 高亮（跨节点更可靠）
     try {
-      var wrapper = document.createElement('span');
-      wrapper.className = 'reader-sentence-hl';
-      wrapper.style.cssText =
-        'background: rgba(52,87,213,0.22); border-radius: 3px; padding: 0 1px;';
-      // 从后向前包装，避免索引错位
-      for (var k = ranges.length - 1; k >= 0; k--) {
-        var r = ranges[k];
-        if (k === 0) {
-          try {
-            r.surroundContents(wrapper);
-            highlightSpan = wrapper;
-          } catch (e) {
-            // fallback：无法 surround（跨节点时），用高亮 selection 代替
-            var sel = window.getSelection();
-            if (sel) {
-              sel.removeAllRanges();
-              for (var p = 0; p < ranges.length; p++) {
-                try { sel.addRange(ranges[p]); } catch (err) {}
-              }
-              setTimeout(function() { clearHighlight(); }, 1500);
-            }
-          }
+      var sel = window.getSelection();
+      if (sel) {
+        sel.removeAllRanges();
+        for (var p = 0; p < ranges.length; p++) {
+          try { sel.addRange(ranges[p]); } catch (err) {}
         }
+        setTimeout(function() {
+          if (sel) sel.removeAllRanges();
+        }, 1500);
       }
-      // 1.5 秒后自动清除高亮
-      setTimeout(function() { clearHighlight(); }, 1500);
     } catch (e) {
-      // 高亮失败，继续发送消息
+      // 高亮失败，继续返回句子
     }
 
-    // 组装句子文本
-    var result = '';
-    for (var q = 0; q < ranges.length; q++) {
-      try { result += ranges[q].toString(); } catch (e) {}
-    }
-    return result.trim().replace(/\s+/g, ' ');
+    return sentence;
   }
 
   // ===== 事件处理 =====

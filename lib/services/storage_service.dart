@@ -532,4 +532,21 @@ class StorageService {
       return url;
     }
   }
+
+  // Custom AI Prompt
+  static const String _customAIPromptKey = 'custom_ai_prompt';
+
+  Future<String?> getCustomAIPrompt() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_customAIPromptKey);
+  }
+
+  Future<void> saveCustomAIPrompt(String prompt) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prompt.isEmpty) {
+      await prefs.remove(_customAIPromptKey);
+    } else {
+      await prefs.setString(_customAIPromptKey, prompt);
+    }
+  }
 }

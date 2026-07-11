@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
@@ -320,6 +321,143 @@ class TranslationService {
         engine: 'DeepSeek',
         error: '网络错误: $e',
       );
+    }
+  }
+
+  /// DeepSeek 使用自定义提示词分析
+  Future<TranslationResult> analyzeWithCustomPrompt(String text, String prompt) async {
+    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+      return TranslationResult(
+        translatedText: '',
+        engine: 'DeepSeek',
+        error: '请先在设置中填写 DeepSeek API Key',
+      );
+    }
+
+    try {
+      final response = await http.post(
+        Uri.parse(deepSeekUrl),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $_deepSeekApiKey',
+        },
+        body: jsonEncode({
+          'model': 'deepseek-chat',
+          'messages': [
+            {'role': 'user', 'content': prompt}
+          ],
+          'temperature': 0.6,
+          'max_tokens': 3000,
+        }),
+      ).timeout(const Duration(seconds: 60));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final choices = data['choices'] as List?;
+        if (choices != null && choices.isNotEmpty) {
+          final message = choices[0]['message'] as Map<String, dynamic>?;
+          if (message != null) {
+            final content = message['content'] as String? ?? '';
+            return TranslationResult(
+              translatedText: content.trim(),
+              engine: 'DeepSeek AI',
+            );
+          }
+        }
+      } else {
+        final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+        final error = errorData['error']?['message'] ?? 'API 错误';
+        return TranslationResult(
+          translatedText: '',
+          engine: 'DeepSeek',
+          error: error,
+        );
+      }
+
+      return TranslationResult(
+        translatedText: '',
+        engine: 'DeepSeek',
+        error: '分析失败',
+      );
+    } catch (e) {
+      return TranslationResult(
+        translatedText: '',
+        engine: 'DeepSeek',
+        error: '网络错误: $e',
+      );
+    }
+  }
+
+  /// DeepSeek 流式分析
+  Stream<String> analyzeWithCustomPromptStream(String text, String prompt) async* {
+    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+      yield '错误：请先在设置中填写 DeepSeek API Key';
+      return;
+    }
+
+    try {
+      final request = http.Request('POST', Uri.parse(deepSeekUrl));
+      request.headers.addAll({
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $_deepSeekApiKey',
+      });
+      request.body = jsonEncode({
+        'model': 'deepseek-chat',
+        'messages': [
+          {'role': 'user', 'content': prompt}
+        ],
+        'temperature': 0.6,
+        'max_tokens': 3000,
+        'stream': true,
+      });
+
+      final response = await http.Client().send(request).timeout(
+        const Duration(seconds: 60),
+        onTimeout: () {
+          throw TimeoutException('请求超时');
+        },
+      );
+
+      if (response.statusCode != 200) {
+        final body = await response.stream.bytesToString();
+        final errorData = jsonDecode(body) as Map<String, dynamic>;
+        final error = errorData['error']?['message'] ?? 'API 错误';
+        yield '错误：$error';
+        return;
+      }
+
+      String buffer = '';
+      await for (final chunk in response.stream.transform(utf8.decoder)) {
+        buffer += chunk;
+        // 处理 SSE 格式
+        final lines = buffer.split('\n');
+        buffer = lines.removeLast(); // 保留不完整的行
+
+        for (final line in lines) {
+          if (line.startsWith('data: ')) {
+            final data = line.substring(6).trim();
+            if (data == '[DONE]') return;
+
+            try {
+              final json = jsonDecode(data) as Map<String, dynamic>;
+              final choices = json['choices'] as List?;
+              if (choices != null && choices.isNotEmpty) {
+                final delta = choices[0]['delta'] as Map<String, dynamic>?;
+                if (delta != null) {
+                  final content = delta['content'] as String?;
+                  if (content != null) {
+                    yield content;
+                  }
+                }
+              }
+            } catch (_) {
+              // 忽略解析错误
+            }
+          }
+        }
+      }
+    } catch (e) {
+      yield '\n\n错误：网络错误: $e';
     }
   }
 }
