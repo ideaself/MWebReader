@@ -535,6 +535,8 @@ class StorageService {
 
   // Custom AI Prompt
   static const String _customAIPromptKey = 'custom_ai_prompt';
+  static const String _deepSeekModelKey = 'deepseek_model';
+  static const String _deepSeekModelsKey = 'deepseek_models_list';
 
   Future<String?> getCustomAIPrompt() async {
     final prefs = await SharedPreferences.getInstance();
@@ -548,5 +550,34 @@ class StorageService {
     } else {
       await prefs.setString(_customAIPromptKey, prompt);
     }
+  }
+
+  // DeepSeek model selection
+  Future<String?> getDeepSeekModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_deepSeekModelKey);
+  }
+
+  Future<void> setDeepSeekModel(String? model) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (model == null || model.isEmpty) {
+      await prefs.remove(_deepSeekModelKey);
+    } else {
+      await prefs.setString(_deepSeekModelKey, model);
+    }
+  }
+
+  // DeepSeek models list cache
+  Future<List<String>> getDeepSeekModelsList() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_deepSeekModelsKey);
+    if (json == null) return [];
+    final list = jsonDecode(json) as List<dynamic>;
+    return list.cast<String>();
+  }
+
+  Future<void> saveDeepSeekModelsList(List<String> models) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_deepSeekModelsKey, jsonEncode(models));
   }
 }

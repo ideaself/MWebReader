@@ -34,6 +34,9 @@ class _SettingsPageState extends State<SettingsPage> {
   // Translation engine
   TranslationEngine _transEngine = TranslationEngine.myMemory;
   final _apiKeyController = TextEditingController();
+  String _deepSeekModel = 'deepseek-chat';
+  List<String> _deepSeekModels = [];
+  bool _isLoadingModels = false;
   
   // Dark mode
   bool _darkMode = false;
@@ -67,6 +70,8 @@ class _SettingsPageState extends State<SettingsPage> {
       final dictSource = await _storage.getDictionarySource();
       final transEngine = await _storage.getTranslationEngine();
       final apiKey = await _storage.getDeepSeekApiKey();
+      final model = await _storage.getDeepSeekModel();
+      final modelsList = await _storage.getDeepSeekModelsList();
       final darkMode = await _storage.getDarkMode();
       final vocabulary = await _storage.getVocabulary();
       final stats = await _storage.getReadingStats();
@@ -80,6 +85,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _dictSource = dictSource;
           _transEngine = transEngine;
           _apiKeyController.text = apiKey ?? '';
+          _deepSeekModel = model ?? 'deepseek-chat';
+          _deepSeekModels = modelsList;
           _darkMode = darkMode;
           _vocabularyCount = vocabulary.length;
           _readingStats = stats;
@@ -274,6 +281,54 @@ class _SettingsPageState extends State<SettingsPage> {
         const SnackBar(content: Text('API Key 已保存')),
       );
     }
+  }
+
+  Future<void> _fetchDeepSeekModels() async {
+    if (_apiKeyController.text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先输入 API Key')),
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      _isLoadingModels = true;
+    });
+
+    try {
+      final translationService = TranslationService();
+      translationService.setDeepSeekApiKey(_apiKeyController.text);
+      final models = await translationService.fetchDeepSeekModels();
+
+      if (mounted) {
+        setState(() {
+          _deepSeekModels = models;
+          _isLoadingModels = false;
+        });
+        await _storage.saveDeepSeekModelsList(models);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('获取到 ${models.length} 个模型')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoadingModels = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('获取失败: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _selectDeepSeekModel(String model) async {
+    await _storage.setDeepSeekModel(model);
+    setState(() {
+      _deepSeekModel = model;
+    });
   }
 
   Future<void> _toggleDarkMode(bool value) async {
@@ -1008,10 +1063,11 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildApiKeyInput() {
+    final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       padding: const EdgeInsets.all(16),
@@ -1050,6 +1106,83 @@ class _SettingsPageState extends State<SettingsPage> {
               child: const Text('保存 API Key'),
             ),
           ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              const Text(
+                '模型选择',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              const Spacer(),
+              SizedBox(
+                height: 32,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoadingModels ? null : _fetchDeepSeekModels,
+                  icon: _isLoadingModels
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 16),
+                  label: Text(_isLoadingModels ? '获取中...' : '获取模型列表'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    textStyle: const TextStyle(fontSize: 12),
+                    side: const BorderSide(color: Color(0xFF3457D5)),
+                    foregroundColor: const Color(0xFF3457D5),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_deepSeekModels.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _deepSeekModel,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: _darkMode ? Colors.white70 : Colors.black54,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: DropdownButton<String>(
+                value: _deepSeekModels.contains(_deepSeekModel)
+                    ? _deepSeekModel
+                    : _deepSeekModels.first,
+                isExpanded: true,
+                underline: const SizedBox(),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: _darkMode ? Colors.white : Colors.black87,
+                ),
+                items: _deepSeekModels
+                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) _selectDeepSeekModel(v);
+                },
+              ),
+            ),
         ],
       ),
     );

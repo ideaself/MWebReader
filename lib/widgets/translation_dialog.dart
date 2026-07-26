@@ -175,10 +175,12 @@ class _TranslationDialogState extends State<TranslationDialog> {
 
     final engine = await _storage.getTranslationEngine();
     final apiKey = await _storage.getDeepSeekApiKey();
+    final model = await _storage.getDeepSeekModel();
 
     final service = TranslationService();
     service.setEngine(engine);
     service.setDeepSeekApiKey(apiKey);
+    if (model != null) service.setDeepSeekModel(model);
 
     final result = await service.translate(widget.text);
     _engineName = result.engine;
@@ -207,10 +209,14 @@ class _TranslationDialogState extends State<TranslationDialog> {
     });
 
     final apiKey = _storage.getDeepSeekApiKey();
-    apiKey.then((key) {
+    final model = _storage.getDeepSeekModel();
+    Future.wait([apiKey, model]).then((results) {
+      final key = results[0] as String?;
+      final modelValue = results[1] as String?;
       final service = TranslationService();
       service.setEngine(TranslationEngine.deepSeek);
       service.setDeepSeekApiKey(key);
+      if (modelValue != null) service.setDeepSeekModel(modelValue);
 
       String prompt;
       if (_currentAnalysisType == AIAnalysisType.custom) {
@@ -265,10 +271,14 @@ class _TranslationDialogState extends State<TranslationDialog> {
 
     // 构建包含对话历史的提示词
     final apiKey = _storage.getDeepSeekApiKey();
-    apiKey.then((key) {
+    final model = _storage.getDeepSeekModel();
+    Future.wait([apiKey, model]).then((results) {
+      final key = results[0] as String?;
+      final modelValue = results[1] as String?;
       final service = TranslationService();
       service.setEngine(TranslationEngine.deepSeek);
       service.setDeepSeekApiKey(key);
+      if (modelValue != null) service.setDeepSeekModel(modelValue);
 
       // 构建多轮对话提示词
       final buffer = StringBuffer();

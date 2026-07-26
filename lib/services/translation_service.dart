@@ -30,12 +30,15 @@ class TranslationService {
   
   // DeepSeek API
   static const String deepSeekUrl = 'https://api.deepseek.com/v1/chat/completions';
+  static const String deepSeekModelsUrl = 'https://api.deepseek.com/v1/models';
 
   TranslationEngine _engine = TranslationEngine.myMemory;
   String? _deepSeekApiKey;
+  String _deepSeekModel = 'deepseek-chat';
 
   TranslationEngine get engine => _engine;
   String? get deepSeekApiKey => _deepSeekApiKey;
+  String get deepSeekModel => _deepSeekModel;
 
   void setEngine(TranslationEngine engine) {
     _engine = engine;
@@ -43,6 +46,42 @@ class TranslationService {
 
   void setDeepSeekApiKey(String? apiKey) {
     _deepSeekApiKey = apiKey;
+  }
+
+  void setDeepSeekModel(String model) {
+    _deepSeekModel = model;
+  }
+
+  /// Fetch available models from DeepSeek API
+  Future<List<String>> fetchDeepSeekModels() async {
+    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+      throw Exception('请先设置 API Key');
+    }
+
+    final response = await http.get(
+      Uri.parse(deepSeekModelsUrl),
+      headers: {
+        'Authorization': 'Bearer $_deepSeekApiKey',
+      },
+    ).timeout(const Duration(seconds: 15));
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final models = data['data'] as List?;
+      if (models != null) {
+        return models
+            .map((m) => m['id'] as String)
+            .where((id) => id.isNotEmpty)
+            .toList()
+          ..sort();
+      }
+    } else {
+      final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+      final error = errorData['error']?['message'] ?? '获取模型列表失败';
+      throw Exception(error);
+    }
+
+    return [];
   }
 
   Future<TranslationResult> translate(String text, {
@@ -191,7 +230,7 @@ class TranslationService {
           'Authorization': 'Bearer $_deepSeekApiKey',
         },
         body: jsonEncode({
-          'model': 'deepseek-chat',
+          'model': _deepSeekModel,
           'messages': [
             {'role': 'user', 'content': prompt}
           ],
@@ -278,7 +317,7 @@ class TranslationService {
           'Authorization': 'Bearer $_deepSeekApiKey',
         },
         body: jsonEncode({
-          'model': 'deepseek-chat',
+          'model': _deepSeekModel,
           'messages': [
             {'role': 'user', 'content': prompt}
           ],
@@ -342,7 +381,7 @@ class TranslationService {
           'Authorization': 'Bearer $_deepSeekApiKey',
         },
         body: jsonEncode({
-          'model': 'deepseek-chat',
+          'model': _deepSeekModel,
           'messages': [
             {'role': 'user', 'content': prompt}
           ],
@@ -402,7 +441,7 @@ class TranslationService {
         'Authorization': 'Bearer $_deepSeekApiKey',
       });
       request.body = jsonEncode({
-        'model': 'deepseek-chat',
+        'model': _deepSeekModel,
         'messages': [
           {'role': 'user', 'content': prompt}
         ],
