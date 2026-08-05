@@ -31,12 +31,11 @@ jobs:
           if [ -n "${{ secrets.MWEBREADER_KEYSTORE_B64 }}" ]; then
             echo "${{ secrets.MWEBREADER_KEYSTORE_B64 }}" | base64 -d > /tmp/mwebreader-release.jks
             mkdir -p android
-            cat > android/key.properties <<EOF
-            storePassword=${{ secrets.MWEBREADER_STORE_PASS }}
-            keyPassword=${{ secrets.MWEBREADER_KEY_PASS }}
-            keyAlias=${{ secrets.MWEBREADER_KEY_ALIAS }}
-            storeFile=/tmp/mwebreader-release.jks
-            EOF
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' \
+              "${{ secrets.MWEBREADER_STORE_PASS }}" \
+              "${{ secrets.MWEBREADER_KEY_PASS }}" \
+              "${{ secrets.MWEBREADER_KEY_ALIAS }}" \
+              /tmp/mwebreader-release.jks > android/key.properties
           fi
 
       - name: Test
