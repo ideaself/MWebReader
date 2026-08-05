@@ -565,9 +565,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       final zoomStr = _zoomLevel.toStringAsFixed(2);
       await _controller.runJavaScript('''
         (function() {
-          document.body.style.transformOrigin = '0 0';
-          document.body.style.transform = 'scale($zoomStr)';
-          document.body.setAttribute('data-zoom', $zoomStr);
+          var z = parseFloat('$zoomStr');
+          document.documentElement.style.zoom = '$zoomStr';
+          document.documentElement.setAttribute('data-zoom', $zoomStr);
+          if (typeof window.__applyFixedZoom__ === 'function') {
+            window.__applyFixedZoom__(z);
+          }
         })();
       ''');
     } catch (e) {
@@ -582,22 +585,66 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           if (window.__zoomListenerAdded__) return;
           window.__zoomListenerAdded__ = true;
           var initDist = 0;
-          var baseZoom = parseFloat(document.body.getAttribute('data-zoom')) || 1.0;
+          var baseZoom = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1.0;
           function dist(t) {
             var dx = t[0].clientX - t[1].clientX;
             var dy = t[0].clientY - t[1].clientY;
             return Math.sqrt(dx*dx + dy*dy);
           }
+          function applyFixedZoom(z) {
+            var k = (z === 1) ? '' : (1 / z);
+            var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
+            for (var li = 0; li < list.length; li++) {
+              if (list[li].isConnected) list[li].style.zoom = k;
+            }
+            if (!window.__fixedSwept__) {
+              window.__fixedSwept__ = true;
+              var kids = document.body.children;
+              for (var i = 0; i < kids.length; i++) {
+                var el = kids[i];
+                if (getComputedStyle(el).position === 'fixed') {
+                  el.style.zoom = k;
+                  list.push(el);
+                }
+              }
+            }
+          }
+          window.__applyFixedZoom__ = applyFixedZoom;
           function applyZoom(z) {
             z = Math.max(0.3, Math.min(5.0, z));
-            document.body.style.transformOrigin = '0 0';
-            document.body.style.transform = 'scale(' + z + ')';
-            document.body.setAttribute('data-zoom', z);
+            document.documentElement.style.zoom = z;
+            document.documentElement.setAttribute('data-zoom', z);
+            applyFixedZoom(z);
+          }
+          if (!window.__shieldObserver__) {
+            window.__shieldObserver__ = new MutationObserver(function(muts) {
+              var z = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1;
+              var k = (z === 1) ? '' : (1 / z);
+              var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
+              for (var mi = 0; mi < muts.length; mi++) {
+                var nodes = muts[mi].addedNodes;
+                for (var ni = 0; ni < nodes.length; ni++) {
+                  var n = nodes[ni];
+                  if (n.nodeType !== 1) continue;
+                  var targets = [];
+                  if (getComputedStyle(n).position === 'fixed') targets.push(n);
+                  var all = n.querySelectorAll ? n.querySelectorAll('*') : [];
+                  for (var ai = 0; ai < all.length; ai++) {
+                    if (getComputedStyle(all[ai]).position === 'fixed') targets.push(all[ai]);
+                  }
+                  for (var ti = 0; ti < targets.length; ti++) {
+                    targets[ti].style.zoom = k;
+                    if (list.indexOf(targets[ti]) < 0) list.push(targets[ti]);
+                  }
+                }
+              }
+            });
+            window.__shieldObserver__.observe(document.body, {childList: true});
           }
           document.addEventListener('touchstart', function(e) {
             if (e.touches.length === 2) {
               initDist = dist(e.touches);
-              baseZoom = parseFloat(document.body.getAttribute('data-zoom')) || 1.0;
+              baseZoom = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1.0;
             }
           }, {passive: true});
           document.addEventListener('touchmove', function(e) {
@@ -610,7 +657,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           }, {passive: false});
           document.addEventListener('touchend', function(e) {
             if (e.touches.length < 2 && initDist > 0) {
-              var z = parseFloat(document.body.getAttribute('data-zoom')) || 1.0;
+              var z = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1.0;
               initDist = 0;
               ReaderChannel.postMessage(JSON.stringify({type: 'zoom', scale: z}));
             }
