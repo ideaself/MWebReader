@@ -44,6 +44,7 @@ dependencies:
   flutter_widget_from_html_core: ^0.15.2
   archive: ^3.6.0
   share_plus: ^10.0.0
+  package_info_plus: ^9.0.1
 
 dev_dependencies:
   flutter_test:

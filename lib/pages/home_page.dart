@@ -291,10 +291,16 @@ class _HomePageState extends State<HomePage>
                   const Spacer(),
                   IconButton(
                     icon: Icon(Icons.settings_outlined, size: 26, color: textColor),
-                    onPressed: () {
-                      Navigator.of(context).push(
+                    onPressed: () async {
+                      await Navigator.of(context).push(
                         MaterialPageRoute(builder: (ctx) => const SettingsPage()),
                       );
+                      // 从设置页返回（如导入数据后）刷新收藏等数据
+                      if (mounted) {
+                        _loadBookmarks();
+                        _loadHistory();
+                        _loadVocabulary();
+                      }
                     },
                   ),
                   IconButton(

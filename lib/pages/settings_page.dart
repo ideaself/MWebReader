@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../models/bookmark.dart';
 import '../models/dictionary.dart';
 import '../models/history_item.dart';
@@ -50,10 +51,23 @@ class _SettingsPageState extends State<SettingsPage> {
   // Desktop mode sites
   List<String> _desktopModeSites = [];
 
+  // App version
+  String _appVersion = '';
+
   @override
   void initState() {
     super.initState();
     _loadSettings();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) {
+        setState(() => _appVersion = 'v${info.version}');
+      }
+    } catch (_) {}
   }
 
   @override
@@ -812,7 +826,7 @@ class _SettingsPageState extends State<SettingsPage> {
       
       final jsonStr = const JsonEncoder.withIndent('  ').convert(data);
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final fileName = 'netread_backup_$timestamp.json';
+      final fileName = 'mwebreader_backup_$timestamp.json';
       
       // 保存到 Download 目录
       final downloadDir = Directory('/storage/emulated/0/Download');
@@ -1280,37 +1294,66 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListTile(
         leading: const Icon(Icons.info_outline, color: Colors.black54),
         title: const Text('关于MWebReader'),
-        subtitle: const Text('v1.8.3', style: TextStyle(fontSize: 12)),
+        subtitle: Text(
+          _appVersion.isEmpty ? 'v1.8.3' : _appVersion,
+          style: const TextStyle(fontSize: 12),
+        ),
         onTap: () {
           showDialog(
             context: context,
             builder: (ctx) => AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: const Text('关于'),
-              content: const Column(
+              content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('MWebReader - 专注网页阅读与翻译学习工具'),
-                  SizedBox(height: 8),
-                  Text('支持功能：', style: TextStyle(fontWeight: FontWeight.w600)),
-                  Text('• 收藏网页（分组管理）'),
-                  Text('• 浏览历史记录'),
-                  Text('• 单击单词查词典'),
-                  Text('• 长按句子翻译'),
-                  Text('• 整页翻译（中英对照）'),
-                  Text('• 字号 / 行距调节'),
-                  Text('• 桌面网站切换'),
-                  Text('• 夜间模式'),
-                  Text('• 阅读进度记忆'),
-                  Text('• 阅读时长统计'),
-                  Text('• 生词本'),
-                  Text('• 本地 MDX 词典支持'),
-                  Text('• 数据导入导出'),
-                  SizedBox(height: 8),
-                  Text('在线词典：dictionaryapi.dev, Bing'),
-                  Text('翻译服务：MyMemory, Google Translate, DeepSeek'),
-                  Text('本地词典：MDX/MDD 格式'),
+                  const Center(
+                    child: Column(
+                      children: [
+                        CircleAvatar(
+                          radius: 28,
+                          backgroundColor: Color(0xFF3457D5),
+                          child: Icon(Icons.auto_stories, color: Colors.white, size: 30),
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          'MWebReader',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_appVersion.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Center(
+                      child: Text(
+                        _appVersion,
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text('M 系列 · 专注英文网页阅读与翻译学习'),
+                  const SizedBox(height: 8),
+                  const Text('支持功能：', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const Text('• 收藏网页（分组管理）'),
+                  const Text('• 浏览历史记录'),
+                  const Text('• 单击单词查词典'),
+                  const Text('• 长按句子翻译'),
+                  const Text('• 整页翻译（中英对照）'),
+                  const Text('• 字号 / 行距调节'),
+                  const Text('• 桌面网站切换'),
+                  const Text('• 夜间模式'),
+                  const Text('• 阅读进度记忆'),
+                  const Text('• 阅读时长统计'),
+                  const Text('• 生词本'),
+                  const Text('• 本地 MDX 词典支持'),
+                  const Text('• 数据导入导出'),
+                  const SizedBox(height: 8),
+                  const Text('在线词典：dictionaryapi.dev, Bing'),
+                  const Text('翻译服务：MyMemory, Google Translate, DeepSeek'),
+                  const Text('本地词典：MDX/MDD 格式'),
                 ],
               ),
               actions: [
