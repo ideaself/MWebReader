@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:web_reader_app/main.dart';
+import 'package:m_web_reader/main.dart';
 
 void main() {
   testWidgets('App launches and shows home page', (WidgetTester tester) async {

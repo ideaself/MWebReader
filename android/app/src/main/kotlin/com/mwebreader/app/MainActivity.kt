@@ -1,4 +1,4 @@
-package com.reader.web_reader_app
+package com.mwebreader.app
 
 import io.flutter.embedding.android.FlutterActivity
 

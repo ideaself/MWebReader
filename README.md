@@ -1,4 +1,4 @@
-# web_reader_app
+# MWebReader
 
 A new Flutter project.
 

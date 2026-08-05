@@ -831,7 +831,7 @@ class _SettingsPageState extends State<SettingsPage> {
             action: SnackBarAction(
               label: '分享',
               textColor: const Color(0xFF3457D5),
-              onPressed: () => Share.shareXFiles([XFile(file.path)], text: '阅界数据备份'),
+              onPressed: () => Share.shareXFiles([XFile(file.path)], text: 'MWebReader数据备份'),
             ),
           ),
         );
@@ -1279,7 +1279,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       child: ListTile(
         leading: const Icon(Icons.info_outline, color: Colors.black54),
-        title: const Text('关于阅界'),
+        title: const Text('关于MWebReader'),
         subtitle: const Text('v1.8.3', style: TextStyle(fontSize: 12)),
         onTap: () {
           showDialog(
@@ -1291,7 +1291,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('阅界 - 专注网页阅读与翻译学习工具'),
+                  Text('MWebReader - 专注网页阅读与翻译学习工具'),
                   SizedBox(height: 8),
                   Text('支持功能：', style: TextStyle(fontWeight: FontWeight.w600)),
                   Text('• 收藏网页（分组管理）'),

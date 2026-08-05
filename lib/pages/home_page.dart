@@ -280,7 +280,7 @@ class _HomePageState extends State<HomePage>
               child: Row(
                 children: [
                   Text(
-                    '阅界',
+                    'MWebReader',
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w700,
