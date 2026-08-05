@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'dict_http_server.dart';
@@ -81,7 +79,7 @@ console.log('HTML loaded, DICT_SERVER:', window.__DICT_SERVER__);
         final r = await _controller!.runJavaScriptReturningResult('window.MdictBridge.ping()');
         // ignore: avoid_print
         print('[MDICT] ping result[$i]: $r');
-        if (r != null && r != 'null' && r.toString().startsWith('pong:')) {
+        if (r != 'null' && r.toString().startsWith('pong:')) {
           _ready = true;
           // ignore: avoid_print
           print('[MDICT] init complete, port=${_httpServer.port}');
@@ -221,7 +219,7 @@ console.log('HTML loaded, DICT_SERVER:', window.__DICT_SERVER__);
         await _controller!.runJavaScript(
           'window.MdictBridge.closeDict("$reqId", "$_activeDictId");',
         );
-        await completer.future.catchError((_) {});
+        await completer.future.catchError((_) => const <String, dynamic>{});
       } catch (_) {}
     }
     _activeDictId = null;

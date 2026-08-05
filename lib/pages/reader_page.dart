@@ -35,7 +35,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   double _fontSize = 18.0;
   double _lineHeight = 1.6;
   bool _darkMode = false;
-  double _scrollPosition = 0;
   bool _positionRestored = false;
   bool _isTranslating = false;
   bool _showTranslation = false;
@@ -45,6 +44,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _articleCounted = false;
   bool _desktopMode = false;
   double _zoomLevel = 1.0;
+
+  static const String _desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
   static const String _jsInjection = r'''
 (function() {
@@ -304,6 +306,36 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       }
     }, 300);
   });
+
+  // 找当前打开的弹层（覆盖大半屏的 fixed 元素），供返回键先关弹层
+  window.__findOpenModal__ = function() {
+    var all = document.querySelectorAll('body *');
+    var best = null;
+    var bestArea = 0;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var st = getComputedStyle(el);
+      if (st.position !== 'fixed' || st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < vw * 0.5 || r.height < vh * 0.5) continue;
+      var area = r.width * r.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = el;
+      }
+    }
+    return best;
+  };
+  window.__closeTopModal__ = function() {
+    var el = window.__findOpenModal__();
+    if (el) {
+      try { el.click(); } catch (e) {}
+      return true;
+    }
+    return false;
+  };
 })();
   ''';
 
@@ -333,14 +365,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         _desktopMode = isDesktopSite;
         if (savedZoom != null) _zoomLevel = savedZoom;
       });
-      if (_desktopMode) {
-        _controller.setUserAgent(
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        );
-      }
-      Future.delayed(const Duration(milliseconds: 300), _injectStyles);
-      Future.delayed(const Duration(milliseconds: 1200), _injectStyles);
-      Future.delayed(const Duration(milliseconds: 3000), _injectStyles);
       if (savedZoom != null && savedZoom != 1.0) {
         Future.delayed(const Duration(milliseconds: 1500), _applyZoom);
       }
@@ -371,8 +395,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           },
           onPageFinished: (url) async {
             await _injectJavaScript();
-            Future.delayed(const Duration(milliseconds: 300), _injectStyles);
-            Future.delayed(const Duration(milliseconds: 1000), _injectStyles);
+            // 最终兜底：部分站点在 onPageFinished 后异步渲染内容
             Future.delayed(const Duration(milliseconds: 2500), _injectStyles);
             // 获取页面标题
             try {
@@ -417,7 +440,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           _handleJavaScriptMessage(msg.message);
         },
       );
-    
+    // 先应用桌面 UA 再加载，避免与 loadRequest 竞态导致桌面模式偶发不生效
+    try {
+      final isDesktopSite = await _storage.isDesktopModeSite(widget.url);
+      if (isDesktopSite) {
+        _controller.setUserAgent(_desktopUserAgent);
+      }
+    } catch (_) {}
     await _controller.loadRequest(Uri.parse(widget.url));
   }
 
@@ -675,7 +704,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       final result = await _controller.runJavaScriptReturningResult('window.scrollY || window.pageYOffset || 0');
       final position = double.tryParse(result.toString()) ?? 0;
       if (position > 0) {
-        _scrollPosition = position;
         await _storage.saveReadingProgress(_currentUrl, position);
       }
     } catch (e) {
@@ -751,9 +779,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void _toggleDesktopMode() {
     setState(() { _desktopMode = !_desktopMode; });
     _controller.setUserAgent(
-      _desktopMode
-          ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-          : null,
+      _desktopMode ? _desktopUserAgent : null,
     );
     _saveDesktopModePreference();
     _controller.reload();
@@ -783,7 +809,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             document.querySelectorAll('.reader-translation').forEach(function(el) { el.remove(); });
           })();
         ''');
-      } catch (e) {}
+      } catch (e) {
+        // ignore
+      }
       setState(() { _isTranslating = false; });
       return;
     }
@@ -850,7 +878,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             var div = document.createElement('div');
             div.className = 'reader-translation';
             div.style.cssText = 'color:#888!important;font-size:0.9em!important;padding:8px 12px!important;margin:4px 0 12px 0!important;border-left:3px solid #3457D5!important;background:rgba(52,87,213,0.05)!important;border-radius:0 4px 4px 0!important;';
-            div.textContent = `${safeText}`;
+            div.textContent = `$safeText`;
             el.parentNode.insertBefore(div, el.nextSibling);
           })();
         ''');
@@ -858,7 +886,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         if (mounted) setState(() { _progress = (i + 1) / paragraphs.length; });
         await Future.delayed(const Duration(milliseconds: 200));
       }
-    } catch (e) {}
+    } catch (e) {
+      // ignore
+    }
     
     if (mounted) setState(() { _isTranslating = false; _progress = 0; });
   }
@@ -986,7 +1016,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         },
                       ),
                     ),
-                    SizedBox(width: 40, child: Text('${_lineHeight.toStringAsFixed(1)}', textAlign: TextAlign.right)),
+                    SizedBox(width: 40, child: Text(_lineHeight.toStringAsFixed(1), textAlign: TextAlign.right)),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -1018,7 +1048,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         ).then((_) => _clearHighlight());
       } else if (type == 'scroll') {
         final position = (data['position'] as num).toDouble();
-        _scrollPosition = position;
         _storage.saveReadingProgress(_currentUrl, position);
       } else if (type == 'zoom') {
         final scale = (data['scale'] as num).toDouble();
@@ -1038,6 +1067,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   Future<void> _onBackPressed() async {
+    try {
+      // 页面有打开的弹层（图片查看器等）时，返回键先关闭弹层
+      final hasModal = await _controller
+          .runJavaScriptReturningResult('window.__findOpenModal__ ? !!window.__findOpenModal__() : false');
+      if (hasModal == 'true') {
+        await _controller.runJavaScript('window.__closeTopModal__ && window.__closeTopModal__();');
+        await Future.delayed(const Duration(milliseconds: 300));
+        final stillOpen = await _controller
+            .runJavaScriptReturningResult('window.__findOpenModal__ ? !!window.__findOpenModal__() : false');
+        if (stillOpen == 'false') return;
+      }
+    } catch (_) {}
     if (await _controller.canGoBack()) {
       await _controller.goBack();
     } else {

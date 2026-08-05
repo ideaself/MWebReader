@@ -12,7 +12,6 @@ class StorageService {
   static const String _bookmarksKey = 'bookmarks';
   static const String _booksKey = 'books';
   static const String _historyKey = 'history';
-  static const String _historyMaxKey = 'history_max_count';
   static const String _dictionariesKey = 'dictionaries';
   static const String _defaultDictionaryKey = 'default_dictionary_id';
   static const String _useLocalDictKey = 'use_local_dictionary';

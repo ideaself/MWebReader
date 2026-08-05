@@ -103,11 +103,6 @@ class _HomePageState extends State<HomePage>
     await prefs.setStringList('folder_order', order);
   }
 
-  Future<List<String>> _loadFolderOrder() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList('folder_order') ?? [];
-  }
-
   List<Bookmark> _getFilteredBookmarks() {
     if (_selectedFolder == '全部') return _bookmarks;
     return _bookmarks.where((b) => b.folder == _selectedFolder).toList();
@@ -430,9 +425,8 @@ class _HomePageState extends State<HomePage>
           child: ReorderableListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            onReorder: (oldIndex, newIndex) {
+            onReorderItem: (oldIndex, newIndex) {
               setState(() {
-                if (oldIndex < newIndex) newIndex -= 1;
                 final foldersList = folders.where((f) => f != '全部').toList();
                 final item = foldersList.removeAt(oldIndex);
                 foldersList.insert(newIndex, item);
@@ -449,11 +443,10 @@ class _HomePageState extends State<HomePage>
           child: ReorderableListView.builder(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
             itemCount: filteredBookmarks.length,
-            onReorder: (oldIndex, newIndex) {
+            onReorderItem: (oldIndex, newIndex) {
               // 在筛选模式下禁用排序
               if (_selectedFolder != '全部') return;
               setState(() {
-                if (oldIndex < newIndex) newIndex -= 1;
                 final item = _bookmarks.removeAt(oldIndex);
                 _bookmarks.insert(newIndex, item);
               });
@@ -493,66 +486,6 @@ class _HomePageState extends State<HomePage>
         side: BorderSide(
           color: isSelected ? const Color(0xFF3457D5) : Colors.grey.shade300,
         ),
-      ),
-    );
-  }
-
-  void _onReorder(int oldIndex, int newIndex) {
-    setState(() {
-      if (oldIndex < newIndex) newIndex -= 1;
-      final item = _bookmarks.removeAt(oldIndex);
-      _bookmarks.insert(newIndex, item);
-    });
-    _storage.saveBookmarks(_bookmarks);
-  }
-
-  void _showCreateFolderDialog() {
-    final controller = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('新建分组'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: '输入分组名称',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty && name != '全部') {
-                // 添加一个空收藏来创建分组
-                final bookmark = Bookmark(
-                  id: 'bkmk_${DateTime.now().millisecondsSinceEpoch}_folder',
-                  title: '示例站点',
-                  url: 'https://example.com',
-                  createdAt: DateTime.now(),
-                  folder: name,
-                );
-                _storage.addBookmark(bookmark).then((_) {
-                  _loadBookmarks();
-                  setState(() => _selectedFolder = name);
-                });
-              }
-              Navigator.of(ctx).pop();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF3457D5),
-            ),
-            child: const Text('创建', style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     );
   }
@@ -817,90 +750,88 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildVocabularyTile(VocabularyItem item) {
-    return Dismissible(
-      key: ValueKey(item.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        color: Colors.red,
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      confirmDismiss: (_) async {
-        return await showDialog<bool>(
+    return GestureDetector(
+      onTap: () {
+        showDialog(
           context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Text('删除生词'),
-            content: Text('确定删除「${item.word}」吗？'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('取消', style: TextStyle(color: Colors.grey)),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
-                child: const Text('删除'),
-              ),
-            ],
-          ),
+          builder: (ctx) => DictionaryDialog(word: item.word),
         );
       },
-      onDismissed: (_) => _deleteVocabulary(item),
-      child: GestureDetector(
-        onTap: () {
-          showDialog(
-            context: context,
-            builder: (ctx) => DictionaryDialog(word: item.word),
-          );
-        },
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: item.mastered ? Colors.grey.shade50 : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: item.mastered ? Colors.grey.shade200 : const Color(0xFFE5E7EB),
-            ),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: item.mastered ? Colors.grey.shade50 : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: item.mastered ? Colors.grey.shade200 : const Color(0xFFE5E7EB),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    item.word,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: item.mastered ? Colors.grey : const Color(0xFF1A1A2E),
-                      decoration: item.mastered ? TextDecoration.lineThrough : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  item.word,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: item.mastered ? Colors.grey : const Color(0xFF1A1A2E),
+                    decoration: item.mastered ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+                const Spacer(),
+                GestureDetector(
+                  onTap: () => _toggleMastered(item),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: item.mastered ? const Color(0xFF2DB489).withValues(alpha: 0.1) : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      item.mastered ? '已掌握' : '未掌握',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: item.mastered ? const Color(0xFF2DB489) : Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: () => _toggleMastered(item),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: item.mastered ? const Color(0xFF2DB489).withValues(alpha: 0.1) : Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(10),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: '删除',
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        title: const Text('删除生词'),
+                        content: Text('确定删除「${item.word}」吗？'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            style: TextButton.styleFrom(foregroundColor: Colors.red),
+                            child: const Text('删除'),
+                          ),
+                        ],
                       ),
-                      child: Text(
-                        item.mastered ? '已掌握' : '未掌握',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: item.mastered ? const Color(0xFF2DB489) : Colors.grey,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
+                    );
+                    if (confirmed == true) {
+                      await _deleteVocabulary(item);
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
             Text(
               item.definition,
               style: const TextStyle(fontSize: 13, color: Colors.black54, height: 1.4),
@@ -908,7 +839,6 @@ class _HomePageState extends State<HomePage>
               overflow: TextOverflow.ellipsis,
             ),
           ],
-        ),
         ),
       ),
     );

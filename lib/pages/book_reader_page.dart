@@ -37,9 +37,6 @@ class _BookReaderPageState extends State<BookReaderPage> {
   // WebViewController（仅 epub 用）
   WebViewController? _webController;
 
-  // 是否使用 WebView 模式（epub 是，mobi 也是）
-  bool get _useWebView => true;
-
   String? _fileFormat;
 
   @override
@@ -204,17 +201,6 @@ class _BookReaderPageState extends State<BookReaderPage> {
         ),
       ),
     );
-  }
-
-  // 构建 HTML 内容（仅文本，用于字典翻译弹窗）
-  String _getPlainTextForChapter() {
-    if (_fileFormat == 'epub' && _epubBook != null) {
-      return _epubService.extractTextFromHtml(_epubBook!.chapters[_currentChapter].content);
-    }
-    if (_fileFormat == 'mobi' && _mobiBook != null) {
-      return _mobiBook!.chapters[_currentChapter].plainText;
-    }
-    return '';
   }
 
   // 构建 WebView 渲染的 HTML
@@ -705,7 +691,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
   });
 })();
 </script>''';
-    return html.replaceFirst('</body>', script + '</body>');
+    return html.replaceFirst('</body>', '$script</body>');
   }
 
   // 初始化/更新 WebView
@@ -951,7 +937,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
                         },
                       ),
                     ),
-                    SizedBox(width: 40, child: Text('${_lineHeight.toStringAsFixed(1)}', textAlign: TextAlign.right)),
+                    SizedBox(width: 40, child: Text(_lineHeight.toStringAsFixed(1), textAlign: TextAlign.right)),
                   ],
                 ),
               ],

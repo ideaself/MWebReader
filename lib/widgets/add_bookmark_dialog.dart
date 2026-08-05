@@ -97,7 +97,7 @@ class _AddBookmarkDialogState extends State<AddBookmarkDialog> {
               ),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
-                value: allFolders.contains(_selectedFolder) ? _selectedFolder : '默认',
+                initialValue: allFolders.contains(_selectedFolder) ? _selectedFolder : '默认',
                 decoration: InputDecoration(
                   labelText: '分组',
                   labelStyle: const TextStyle(color: Color(0xFF3457D5)),

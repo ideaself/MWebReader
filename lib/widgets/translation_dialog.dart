@@ -211,8 +211,8 @@ class _TranslationDialogState extends State<TranslationDialog> {
     final apiKey = _storage.getDeepSeekApiKey();
     final model = _storage.getDeepSeekModel();
     Future.wait([apiKey, model]).then((results) {
-      final key = results[0] as String?;
-      final modelValue = results[1] as String?;
+      final key = results[0];
+      final modelValue = results[1];
       final service = TranslationService();
       service.setEngine(TranslationEngine.deepSeek);
       service.setDeepSeekApiKey(key);
@@ -273,8 +273,8 @@ class _TranslationDialogState extends State<TranslationDialog> {
     final apiKey = _storage.getDeepSeekApiKey();
     final model = _storage.getDeepSeekModel();
     Future.wait([apiKey, model]).then((results) {
-      final key = results[0] as String?;
-      final modelValue = results[1] as String?;
+      final key = results[0];
+      final modelValue = results[1];
       final service = TranslationService();
       service.setEngine(TranslationEngine.deepSeek);
       service.setDeepSeekApiKey(key);

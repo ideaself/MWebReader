@@ -1,0 +1,57 @@
+name: Build Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Write signing config (if secrets present)
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.MWEBREADER_KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.MWEBREADER_KEYSTORE_B64 }}" | base64 -d > /tmp/mwebreader-release.jks
+            mkdir -p android
+            cat > android/key.properties <<EOF
+            storePassword=${{ secrets.MWEBREADER_STORE_PASS }}
+            keyPassword=${{ secrets.MWEBREADER_KEY_PASS }}
+            keyAlias=${{ secrets.MWEBREADER_KEY_ALIAS }}
+            storeFile=/tmp/mwebreader-release.jks
+            EOF
+          fi
+
+      - name: Test
+        run: flutter test
+
+      - name: Build APK (arm64)
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Rename APK
+        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/MWebReader.apk
+
+      - name: Upload to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/app/outputs/flutter-apk/MWebReader.apk
+          name: MWebReader ${{ github.ref_name }}
+          generate_release_notes: true

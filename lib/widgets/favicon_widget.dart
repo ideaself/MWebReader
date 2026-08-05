@@ -22,6 +22,9 @@ class FaviconWidget extends StatefulWidget {
 class _FaviconWidgetState extends State<FaviconWidget> {
   String? _faviconUrl;
 
+  // 进程内缓存：domain -> 探测到的图标 URL（null 表示已探测但无结果，避免重复请求）
+  static final Map<String, String?> _cache = {};
+
   static const List<String> _sources = [
     'https://icon.horse/icon/{domain}',
     'https://www.google.com/s2/favicons?domain={domain}&sz=64',
@@ -31,7 +34,12 @@ class _FaviconWidgetState extends State<FaviconWidget> {
   @override
   void initState() {
     super.initState();
-    _findFavicon();
+    final cached = _cache[widget.domain];
+    if (cached != null) {
+      _faviconUrl = cached;
+    } else {
+      _findFavicon();
+    }
   }
 
   Future<void> _findFavicon() async {
@@ -41,6 +49,7 @@ class _FaviconWidgetState extends State<FaviconWidget> {
         final response = await http.head(Uri.parse(url))
             .timeout(const Duration(seconds: 3));
         if (response.statusCode == 200) {
+          _cache[widget.domain] = url;
           if (mounted) {
             setState(() {
               _faviconUrl = url;
@@ -50,6 +59,7 @@ class _FaviconWidgetState extends State<FaviconWidget> {
         }
       } catch (_) {}
     }
+    _cache[widget.domain] = null;
   }
 
   @override

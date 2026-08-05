@@ -310,7 +310,9 @@ double _calcPrintableRatio(Uint8List bytes) {
   for (int i = 0; i < checkLen; i++) {
     final b = bytes[i];
     if ((b >= 0x20 && b < 0x7F) || b == 0x0A || b == 0x0D ||
-        b == 0x09 || b >= 0x80) printable++;
+        b == 0x09 || b >= 0x80) {
+      printable++;
+    }
   }
   return printable / checkLen;
 }

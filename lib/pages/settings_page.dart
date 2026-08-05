@@ -27,7 +27,6 @@ class _SettingsPageState extends State<SettingsPage> {
   List<LocalDictionary> _dictionaries = [];
   String? _defaultDictId;
   bool _useLocalDict = false;
-  bool _isLoading = false;
   
   // Dictionary source
   DictionarySource _dictSource = DictionarySource.freeDictionary;
@@ -105,14 +104,11 @@ class _SettingsPageState extends State<SettingsPage> {
           _vocabularyCount = vocabulary.length;
           _readingStats = stats;
           _desktopModeSites = desktopSites;
-          _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() {});
       }
     }
   }
@@ -322,9 +318,11 @@ class _SettingsPageState extends State<SettingsPage> {
           _isLoadingModels = false;
         });
         await _storage.saveDeepSeekModelsList(models);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('获取到 ${models.length} 个模型')),
-        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('获取到 ${models.length} 个模型')),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -504,7 +502,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         value: _darkMode,
         onChanged: _toggleDarkMode,
-        activeColor: const Color(0xFF3457D5),
+        activeThumbColor: const Color(0xFF3457D5),
         secondary: Icon(
           _darkMode ? Icons.dark_mode : Icons.light_mode,
           color: _darkMode ? const Color(0xFFFFB74D) : Colors.grey,
@@ -735,7 +733,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           onPressed: page > 0 ? () => setSheetState(() => page--) : null,
                         ),
                         Text(
-                          '${page * 7 + 1}-${end} / ${sortedKeys.length}',
+                          '${page * 7 + 1}-$end / ${sortedKeys.length}',
                           style: TextStyle(fontSize: 13, color: subtitleColor),
                         ),
                         IconButton(
@@ -941,7 +939,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         value: _useLocalDict,
         onChanged: _dictionaries.isEmpty ? null : _toggleUseLocal,
-        activeColor: const Color(0xFF3457D5),
+        activeThumbColor: const Color(0xFF3457D5),
       ),
     );
   }
@@ -997,34 +995,34 @@ class _SettingsPageState extends State<SettingsPage> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              '在线词典源',
-              style: TextStyle(fontWeight: FontWeight.w500),
+      child: RadioGroup<DictionarySource>(
+        groupValue: _dictSource,
+        onChanged: (v) => _setDictionarySource(v!),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(
+                '在线词典源',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
             ),
-          ),
-          RadioListTile<DictionarySource>(
-            title: const Text('Free Dictionary (英英)'),
-            subtitle: const Text('dictionaryapi.dev', style: TextStyle(fontSize: 12)),
-            value: DictionarySource.freeDictionary,
-            groupValue: _dictSource,
-            onChanged: (v) => _setDictionarySource(v!),
-            activeColor: const Color(0xFF3457D5),
-          ),
-          RadioListTile<DictionarySource>(
-            title: const Text('Bing 词典 (英汉)'),
-            subtitle: const Text('cn.bing.com/dict - 支持中文释义', style: TextStyle(fontSize: 12)),
-            value: DictionarySource.bing,
-            groupValue: _dictSource,
-            onChanged: (v) => _setDictionarySource(v!),
-            activeColor: const Color(0xFF3457D5),
-          ),
-          const SizedBox(height: 8),
-        ],
+            RadioListTile<DictionarySource>(
+              title: const Text('Free Dictionary (英英)'),
+              subtitle: const Text('dictionaryapi.dev', style: TextStyle(fontSize: 12)),
+              value: DictionarySource.freeDictionary,
+              activeColor: const Color(0xFF3457D5),
+            ),
+            RadioListTile<DictionarySource>(
+              title: const Text('Bing 词典 (英汉)'),
+              subtitle: const Text('cn.bing.com/dict - 支持中文释义', style: TextStyle(fontSize: 12)),
+              value: DictionarySource.bing,
+              activeColor: const Color(0xFF3457D5),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
@@ -1036,42 +1034,40 @@ class _SettingsPageState extends State<SettingsPage> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              '翻译引擎',
-              style: TextStyle(fontWeight: FontWeight.w500),
+      child: RadioGroup<TranslationEngine>(
+        groupValue: _transEngine,
+        onChanged: (v) => _setTranslationEngine(v!),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(
+                '翻译引擎',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
             ),
-          ),
-          RadioListTile<TranslationEngine>(
-            title: const Text('MyMemory'),
-            subtitle: const Text('免费，无需 API Key', style: TextStyle(fontSize: 12)),
-            value: TranslationEngine.myMemory,
-            groupValue: _transEngine,
-            onChanged: (v) => _setTranslationEngine(v!),
-            activeColor: const Color(0xFF3457D5),
-          ),
-          RadioListTile<TranslationEngine>(
-            title: const Text('Google Translate'),
-            subtitle: const Text('免费，有限额', style: TextStyle(fontSize: 12)),
-            value: TranslationEngine.google,
-            groupValue: _transEngine,
-            onChanged: (v) => _setTranslationEngine(v!),
-            activeColor: const Color(0xFF3457D5),
-          ),
-          RadioListTile<TranslationEngine>(
-            title: const Text('DeepSeek'),
-            subtitle: const Text('需要 API Key，更智能', style: TextStyle(fontSize: 12)),
-            value: TranslationEngine.deepSeek,
-            groupValue: _transEngine,
-            onChanged: (v) => _setTranslationEngine(v!),
-            activeColor: const Color(0xFF3457D5),
-          ),
-          const SizedBox(height: 8),
-        ],
+            RadioListTile<TranslationEngine>(
+              title: const Text('MyMemory'),
+              subtitle: const Text('免费，无需 API Key', style: TextStyle(fontSize: 12)),
+              value: TranslationEngine.myMemory,
+              activeColor: const Color(0xFF3457D5),
+            ),
+            RadioListTile<TranslationEngine>(
+              title: const Text('Google Translate'),
+              subtitle: const Text('免费，有限额', style: TextStyle(fontSize: 12)),
+              value: TranslationEngine.google,
+              activeColor: const Color(0xFF3457D5),
+            ),
+            RadioListTile<TranslationEngine>(
+              title: const Text('DeepSeek'),
+              subtitle: const Text('需要 API Key，更智能', style: TextStyle(fontSize: 12)),
+              value: TranslationEngine.deepSeek,
+              activeColor: const Color(0xFF3457D5),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }

@@ -322,7 +322,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                         File(book.coverPath),
                         fit: BoxFit.cover,
                         width: double.infinity,
-                        errorBuilder: (_, __, ___) => _buildPlaceholderCover(book, format),
+                        errorBuilder: (_, _, _) => _buildPlaceholderCover(book, format),
                       )
                     : _buildPlaceholderCover(book, format),
               ),
