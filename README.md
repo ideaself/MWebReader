@@ -43,13 +43,17 @@ build.bat        # 或
 .\build_flutter.ps1
 ```
 
-产物 `MWebReader.apk`（release，debug 签名）。
+产物 `MWebReader.apk`（release，arm64-only，独立签名密钥）。
 
 也可以直接：
 
 ```
-flutter build apk --release
+flutter build apk --release --target-platform android-arm64
 ```
+
+签名：有 `android/key.properties`（本地）或 GitHub Secrets（CI）时用 release 密钥，否则回退 debug 签名。
+
+发版：改 `pubspec.yaml` 的 `version:` → 推 `vX.Y.Z` tag → GitHub Actions 自动构建并上传 Release。
 
 ## 系列
 

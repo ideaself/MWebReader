@@ -14,8 +14,9 @@ Flutter Android-only app（MWebReader，包名 `m_web_reader` / `com.mwebreader.
 - 唯一可靠验证 = 构建 + adb 安装到手机。测试目录只有一个冒烟测试；`flutter analyze` 有大量存量警告/错误（`tmp_tools/old_reader.dart` 是已 gitignore 的死代码，lib 里有 unused/deprecated 项），改动后只对比"新增问题"
 - 构建：`build.bat` 或 `build_flutter.ps1` = `flutter build apk --release --target-platform android-arm64`（**必须** arm64-only，fat 包 53MB 不必要）
 - **Flutter Gradle 插件强制输出名 `app-release.apk`**，gradle 里改 `outputFileName` 无效；脚本构建后拷贝为根目录 `MWebReader.apk`（已被 `*.apk` gitignore）
-- 装机：`adb install -r build\app\outputs\flutter-apk\app-release.apk`
-- 发版：改 `pubspec.yaml` 的 `version:`（About 页经 package_info_plus 自动同步，无需改代码）→ 构建 → `git tag vX.Y.Z && git push origin vX.Y.Z` → `gh release create vX.Y.Z --title "MWebReader vX.Y.Z" --notes-file - MWebReader.apk`；已有 release 更新包用 `gh release upload <tag> MWebReader.apk --clobber`
+- 装机：`adb install -r build\app\outputs\flutter-apk\app-release.apk`（release 签名后覆盖安装需先卸载旧版）
+- 发版：改 `pubspec.yaml` 的 `version:`（About 页经 package_info_plus 自动同步，无需改代码）→ 推 `git tag vX.Y.Z && git push origin vX.Y.Z` → **GitHub Actions 自动构建并上传 Release**（`.github/workflows/release.yml`，可手动触发）；本地构建用 `gh release create` 的话注意产物在 `build\app\outputs\flutter-apk\app-release.apk`（CI 重命名为 MWebReader.apk）
+- 签名：本地 `android/key.properties`（gitignored，keystore 在 `D:\DevCache\Android\keystore\`）+ GitHub Secrets（MWEBREADER_*）双通道；gradle 无 key.properties 时回退 debug 签名
 - 提交信息用中文（与 git log 风格一致）
 
 ## 架构要点
