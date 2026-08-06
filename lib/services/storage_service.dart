@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ai_supplier.dart';
 import '../models/bookmark.dart';
-import '../models/book.dart';
 import '../models/dictionary.dart';
 import '../models/history_item.dart';
 import '../models/vocabulary_item.dart';
@@ -11,7 +10,6 @@ import '../services/translation_service.dart';
 
 class StorageService {
   static const String _bookmarksKey = 'bookmarks';
-  static const String _booksKey = 'books';
   static const String _historyKey = 'history';
   static const String _dictionariesKey = 'dictionaries';
   static const String _defaultDictionaryKey = 'default_dictionary_id';
@@ -90,40 +88,6 @@ class StorageService {
     if (index >= 0) {
       items[index].mastered = !items[index].mastered;
       await saveVocabulary(items);
-    }
-  }
-
-  // Books
-  Future<List<Book>> getBooks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final json = prefs.getString(_booksKey);
-    if (json == null) return [];
-    return Book.listFromJson(json);
-  }
-
-  Future<void> saveBooks(List<Book> books) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_booksKey, Book.listToJson(books));
-  }
-
-  Future<void> addBook(Book book) async {
-    final books = await getBooks();
-    books.insert(0, book);
-    await saveBooks(books);
-  }
-
-  Future<void> removeBook(String id) async {
-    final books = await getBooks();
-    books.removeWhere((b) => b.id == id);
-    await saveBooks(books);
-  }
-
-  Future<void> updateBook(Book book) async {
-    final books = await getBooks();
-    final index = books.indexWhere((b) => b.id == book.id);
-    if (index >= 0) {
-      books[index] = book;
-      await saveBooks(books);
     }
   }
 
