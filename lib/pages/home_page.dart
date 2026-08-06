@@ -226,10 +226,13 @@ class _HomePageState extends State<HomePage>
           title: bookmark.title,
         ),
       ),
-    ).then((_) {
+    ).then((result) {
       _loadBookmarks();
       _loadHistory();
       _loadVocabulary();
+      if (result == 'home' && _tabController.index != 0) {
+        _tabController.animateTo(0);
+      }
     });
   }
 
@@ -241,10 +244,13 @@ class _HomePageState extends State<HomePage>
           title: item.title,
         ),
       ),
-    ).then((_) {
+    ).then((result) {
       _loadBookmarks();
       _loadHistory();
       _loadVocabulary();
+      if (result == 'home' && _tabController.index != 0) {
+        _tabController.animateTo(0);
+      }
     });
   }
 

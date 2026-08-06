@@ -1131,6 +1131,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
+  bool _edgeBackActive = false;
+  double? _edgeBackStartX;
+
   @override
   Widget build(BuildContext context) {
     final bgColor = _darkMode ? const Color(0xFF1A1A2E) : Colors.white;
@@ -1150,8 +1153,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         elevation: 1,
         scrolledUnderElevation: 1,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios, color: textColor),
-          onPressed: _onBackPressed,
+          icon: Icon(Icons.home_outlined, color: textColor),
+          tooltip: '返回收藏页',
+          onPressed: () {
+            if (mounted) Navigator.of(context).pop('home');
+          },
         ),
         title: Text(
           _currentTitle.isNotEmpty ? _currentTitle : widget.title,
@@ -1196,7 +1202,34 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       ),
       body: Stack(
         children: [
-          WebViewWidget(controller: _controller),
+          // 左侧边缘向右滑动 = 后退（先关弹层，再 WebView 历史，最后退出页面）
+          Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (e) {
+              if (!_edgeBackActive && e.position.dx <= 40) {
+                _edgeBackActive = true;
+                _edgeBackStartX = e.position.dx;
+              }
+            },
+            onPointerMove: (e) {
+              if (_edgeBackActive &&
+                  _edgeBackStartX != null &&
+                  e.position.dx - _edgeBackStartX! > 60) {
+                _edgeBackActive = false;
+                _edgeBackStartX = null;
+                _onBackPressed();
+              }
+            },
+            onPointerUp: (e) {
+              _edgeBackActive = false;
+              _edgeBackStartX = null;
+            },
+            onPointerCancel: (e) {
+              _edgeBackActive = false;
+              _edgeBackStartX = null;
+            },
+            child: WebViewWidget(controller: _controller),
+          ),
           // 底部开关按钮：跳转 + 选词
           Positioned(
             left: 12,
