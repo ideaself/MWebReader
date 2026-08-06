@@ -411,7 +411,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             }
             // 添加滚动监听保存进度
             _setupScrollListener();
-            _setupZoomListener();
+            // 页面内导航后重读站点缩放：有记录则恢复，无记录沿用当前值
+            await _loadZoomForNavigation(url);
+            _setupZoomListener(_zoomLevel);
             if (mounted) {
               setState(() {
                 _isLoading = false;
@@ -589,6 +591,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _loadZoomForNavigation(String url) async {
+    try {
+      final savedZoom = await _storage.getSiteZoomLevel(url);
+      if (savedZoom == null) return;
+      if (savedZoom != _zoomLevel) {
+        _zoomLevel = savedZoom;
+        if (mounted) setState(() {});
+        await _applyZoom();
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
   Future<void> _applyZoom() async {
     try {
       final zoomStr = _zoomLevel.toStringAsFixed(2);
@@ -607,14 +623,16 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _setupZoomListener() async {
+  Future<void> _setupZoomListener([double? initialZoom]) async {
+    final initZoomStr = (initialZoom ?? _zoomLevel).toStringAsFixed(2);
     try {
       await _controller.runJavaScript('''
         (function() {
           if (window.__zoomListenerAdded__) return;
           window.__zoomListenerAdded__ = true;
           var initDist = 0;
-          var baseZoom = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1.0;
+          var initZoom = parseFloat('$initZoomStr') || 1.0;
+          var baseZoom = initZoom;
           function dist(t) {
             var dx = t[0].clientX - t[1].clientX;
             var dy = t[0].clientY - t[1].clientY;
@@ -718,7 +736,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               ReaderChannel.postMessage(JSON.stringify({type: 'zoom', scale: z}));
             }
           }, {passive: true});
-          applyZoom(baseZoom);
+          applyZoom(initZoom);
         })();
       ''');
     } catch (e) {
