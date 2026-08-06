@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/ai_supplier.dart';
 import '../models/bookmark.dart';
 import '../models/book.dart';
 import '../models/dictionary.dart';
@@ -18,6 +19,8 @@ class StorageService {
   static const String _dictionarySourceKey = 'dictionary_source';
   static const String _translationEngineKey = 'translation_engine';
   static const String _deepSeekApiKeyKey = 'deepseek_api_key';
+  static const String _aiSuppliersKey = 'ai_suppliers';
+  static const String _aiActiveSupplierKey = 'ai_active_supplier_id';
   static const String _fontSizeKey = 'reader_font_size';
   static const String _lineHeightKey = 'reader_line_height';
   static const String _vocabularyKey = 'vocabulary';
@@ -234,7 +237,7 @@ class StorageService {
     await prefs.setInt(_translationEngineKey, engine.index);
   }
 
-  // DeepSeek API Key
+  // DeepSeek API Key (legacy, 迁移到 AI 供应商)
   Future<String?> getDeepSeekApiKey() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_deepSeekApiKeyKey);
@@ -246,6 +249,79 @@ class StorageService {
       await prefs.remove(_deepSeekApiKeyKey);
     } else {
       await prefs.setString(_deepSeekApiKeyKey, apiKey);
+    }
+  }
+
+  // AI 供应商（多供应商，含 DeepSeek 及自定义兼容 API）
+  Future<List<AISupplier>> getAISuppliers() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_aiSuppliersKey);
+    List<AISupplier> suppliers;
+    if (json == null) {
+      // 首次使用：迁移旧 DeepSeek 配置为默认供应商
+      suppliers = [
+        AISupplier.deepSeekDefault(
+          apiKey: prefs.getString(_deepSeekApiKeyKey) ?? '',
+          model: prefs.getString('deepseek_model') ?? '',
+          models: _decodeStringList(prefs.getString('deepseek_models_list')),
+        ),
+      ];
+      await prefs.setString(_aiSuppliersKey, AISupplier.listToJson(suppliers));
+    } else {
+      suppliers = AISupplier.listFromJson(json);
+      if (suppliers.isEmpty || !suppliers.any((s) => s.isDefault)) {
+        suppliers.insert(
+            0, AISupplier.deepSeekDefault(apiKey: prefs.getString(_deepSeekApiKeyKey) ?? ''));
+        await prefs.setString(_aiSuppliersKey, AISupplier.listToJson(suppliers));
+      }
+    }
+    return suppliers;
+  }
+
+  Future<void> saveAISuppliers(List<AISupplier> suppliers) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_aiSuppliersKey, AISupplier.listToJson(suppliers));
+  }
+
+  Future<String?> getActiveSupplierId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_aiActiveSupplierKey);
+  }
+
+  Future<void> setActiveSupplierId(String? id) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null || id.isEmpty) {
+      await prefs.remove(_aiActiveSupplierKey);
+    } else {
+      await prefs.setString(_aiActiveSupplierKey, id);
+    }
+  }
+
+  /// 当前激活供应商；无有效记录时回退默认供应商
+  Future<AISupplier?> getActiveSupplier() async {
+    final suppliers = await getAISuppliers();
+    if (suppliers.isEmpty) return null;
+    final activeId = await getActiveSupplierId();
+    AISupplier? active;
+    if (activeId != null) {
+      for (final s in suppliers) {
+        if (s.id == activeId) {
+          active = s;
+          break;
+        }
+      }
+    }
+    active ??= suppliers.firstWhere((s) => s.isDefault, orElse: () => suppliers.first);
+    return active;
+  }
+
+  List<String> _decodeStringList(String? json) {
+    if (json == null) return [];
+    try {
+      final list = jsonDecode(json) as List<dynamic>;
+      return list.map((m) => m as String).toList();
+    } catch (_) {
+      return [];
     }
   }
 

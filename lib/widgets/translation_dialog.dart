@@ -174,13 +174,11 @@ class _TranslationDialogState extends State<TranslationDialog> {
     });
 
     final engine = await _storage.getTranslationEngine();
-    final apiKey = await _storage.getDeepSeekApiKey();
-    final model = await _storage.getDeepSeekModel();
+    final supplier = await _storage.getActiveSupplier();
 
     final service = TranslationService();
     service.setEngine(engine);
-    service.setDeepSeekApiKey(apiKey);
-    if (model != null) service.setDeepSeekModel(model);
+    service.setSupplier(supplier);
 
     final result = await service.translate(widget.text);
     _engineName = result.engine;
@@ -208,15 +206,10 @@ class _TranslationDialogState extends State<TranslationDialog> {
       _analysis = '';
     });
 
-    final apiKey = _storage.getDeepSeekApiKey();
-    final model = _storage.getDeepSeekModel();
-    Future.wait([apiKey, model]).then((results) {
-      final key = results[0];
-      final modelValue = results[1];
+    _storage.getActiveSupplier().then((supplier) {
       final service = TranslationService();
       service.setEngine(TranslationEngine.deepSeek);
-      service.setDeepSeekApiKey(key);
-      if (modelValue != null) service.setDeepSeekModel(modelValue);
+      service.setSupplier(supplier);
 
       String prompt;
       if (_currentAnalysisType == AIAnalysisType.custom) {
@@ -269,16 +262,10 @@ class _TranslationDialogState extends State<TranslationDialog> {
 
     _chatInputController.clear();
 
-    // 构建包含对话历史的提示词
-    final apiKey = _storage.getDeepSeekApiKey();
-    final model = _storage.getDeepSeekModel();
-    Future.wait([apiKey, model]).then((results) {
-      final key = results[0];
-      final modelValue = results[1];
+    _storage.getActiveSupplier().then((supplier) {
       final service = TranslationService();
       service.setEngine(TranslationEngine.deepSeek);
-      service.setDeepSeekApiKey(key);
-      if (modelValue != null) service.setDeepSeekModel(modelValue);
+      service.setSupplier(supplier);
 
       // 构建多轮对话提示词
       final buffer = StringBuffer();

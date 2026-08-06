@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../models/bookmark.dart';
+import '../models/ai_supplier.dart';
 import '../models/dictionary.dart';
 import '../models/history_item.dart';
 import '../models/vocabulary_item.dart';
@@ -33,9 +34,13 @@ class _SettingsPageState extends State<SettingsPage> {
   
   // Translation engine
   TranslationEngine _transEngine = TranslationEngine.myMemory;
-  final _apiKeyController = TextEditingController();
-  String _deepSeekModel = 'deepseek-chat';
-  List<String> _deepSeekModels = [];
+  List<AISupplier> _suppliers = [];
+  String? _activeSupplierId;
+  final _supplierKeyController = TextEditingController();
+  final _supplierHostController = TextEditingController();
+  String _supplierProtocol = 'https';
+  String _supplierModel = '';
+  List<String> _supplierModels = [];
   bool _isLoadingModels = false;
   
   // Dark mode
@@ -71,7 +76,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
-    _apiKeyController.dispose();
+    _supplierKeyController.dispose();
+    _supplierHostController.dispose();
     super.dispose();
   }
 
@@ -82,9 +88,8 @@ class _SettingsPageState extends State<SettingsPage> {
       final useLocal = await _storage.getUseLocalDictionary();
       final dictSource = await _storage.getDictionarySource();
       final transEngine = await _storage.getTranslationEngine();
-      final apiKey = await _storage.getDeepSeekApiKey();
-      final model = await _storage.getDeepSeekModel();
-      final modelsList = await _storage.getDeepSeekModelsList();
+      final suppliers = await _storage.getAISuppliers();
+      final activeSupplier = await _storage.getActiveSupplier();
       final darkMode = await _storage.getDarkMode();
       final vocabulary = await _storage.getVocabulary();
       final stats = await _storage.getReadingStats();
@@ -97,9 +102,13 @@ class _SettingsPageState extends State<SettingsPage> {
           _useLocalDict = useLocal;
           _dictSource = dictSource;
           _transEngine = transEngine;
-          _apiKeyController.text = apiKey ?? '';
-          _deepSeekModel = model ?? 'deepseek-chat';
-          _deepSeekModels = modelsList;
+          _suppliers = suppliers;
+          _activeSupplierId = activeSupplier?.id;
+          _supplierKeyController.text = activeSupplier?.apiKey ?? '';
+          _supplierHostController.text = activeSupplier?.host ?? '';
+          _supplierProtocol = activeSupplier?.protocol ?? 'https';
+          _supplierModel = activeSupplier?.model ?? '';
+          _supplierModels = activeSupplier?.models ?? [];
           _darkMode = darkMode;
           _vocabularyCount = vocabulary.length;
           _readingStats = stats;
@@ -284,17 +293,180 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
-  Future<void> _saveApiKey() async {
-    await _storage.setDeepSeekApiKey(_apiKeyController.text);
+  AISupplier? get _currentSupplier {
+    if (_activeSupplierId == null) return null;
+    for (final s in _suppliers) {
+      if (s.id == _activeSupplierId) return s;
+    }
+    return null;
+  }
+
+  void _applySupplierToForm(AISupplier? s) {
+    _supplierKeyController.text = s?.apiKey ?? '';
+    _supplierHostController.text = s?.host ?? '';
+    _supplierProtocol = s?.protocol ?? 'https';
+    _supplierModel = s?.model ?? '';
+    _supplierModels = s?.models ?? [];
+  }
+
+  Future<void> _saveSuppliers() async {
+    await _storage.saveAISuppliers(_suppliers);
+    await _storage.setActiveSupplierId(_activeSupplierId);
+  }
+
+  Future<void> _selectSupplier(AISupplier s) async {
+    setState(() {
+      _activeSupplierId = s.id;
+    });
+    _applySupplierToForm(s);
+    await _saveSuppliers();
+  }
+
+  Future<void> _showSupplierDialog({AISupplier? existing}) async {
+    final isEdit = existing != null;
+    final nameController = TextEditingController(text: existing?.name ?? '');
+    final hostController = TextEditingController(text: existing?.host ?? '');
+    String protocol = existing?.protocol ?? 'https';
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(isEdit ? '编辑供应商' : '新增供应商'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: '供应商名称',
+                  hintText: '如：DeepSeek / Kimi / 自定义网关',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  DropdownButton<String>(
+                    value: protocol,
+                    items: const [
+                      DropdownMenuItem(value: 'https', child: Text('https')),
+                      DropdownMenuItem(value: 'http', child: Text('http')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlgState(() => protocol = v);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: hostController,
+                      decoration: const InputDecoration(
+                        labelText: 'API 地址',
+                        hintText: '如 api.deepseek.com/v1',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                final host = hostController.text.trim().replaceAll(RegExp(r'^https?://'), '');
+                if (name.isEmpty || host.isEmpty) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(content: Text('请填写供应商名称和 API 地址')),
+                  );
+                  return;
+                }
+                Navigator.of(ctx).pop({'name': name, 'host': host, 'protocol': protocol});
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (result == null) return;
+
+    if (isEdit) {
+      final s = _currentSupplier;
+      if (s == null) return;
+      s.name = result['name'] as String;
+      s.protocol = result['protocol'] as String;
+      s.host = result['host'] as String;
+      _applySupplierToForm(s);
+    } else {
+      final s = AISupplier(
+        id: 'sup_${DateTime.now().millisecondsSinceEpoch}',
+        name: result['name'] as String,
+        protocol: result['protocol'] as String,
+        host: result['host'] as String,
+      );
+      _suppliers.add(s);
+      _activeSupplierId = s.id;
+      _applySupplierToForm(s);
+    }
+    await _saveSuppliers();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _deleteSupplier() async {
+    final s = _currentSupplier;
+    if (s == null || s.isDefault) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除供应商'),
+        content: Text('确定删除供应商「${s.name}」吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    _suppliers.removeWhere((x) => x.id == s.id);
+    if (_activeSupplierId == s.id) {
+      final fallback = _suppliers.firstWhere((x) => x.isDefault, orElse: () => _suppliers.first);
+      _activeSupplierId = fallback.id;
+      _applySupplierToForm(fallback);
+    }
+    await _saveSuppliers();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _saveSupplier() async {
+    final s = _currentSupplier;
+    if (s == null) return;
+    s.protocol = _supplierProtocol;
+    s.host = _supplierHostController.text.trim().replaceAll(RegExp(r'^https?://'), '');
+    s.apiKey = _supplierKeyController.text.trim();
+    await _saveSuppliers();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('API Key 已保存')),
+        const SnackBar(content: Text('供应商设置已保存')),
       );
     }
   }
 
-  Future<void> _fetchDeepSeekModels() async {
-    if (_apiKeyController.text.isEmpty) {
+  Future<void> _fetchSupplierModels() async {
+    final s = _currentSupplier;
+    if (s == null) return;
+    if (_supplierKeyController.text.trim().isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('请先输入 API Key')),
@@ -308,16 +480,33 @@ class _SettingsPageState extends State<SettingsPage> {
     });
 
     try {
+      final test = AISupplier(
+        id: s.id,
+        name: s.name,
+        protocol: _supplierProtocol,
+        host: _supplierHostController.text.trim().replaceAll(RegExp(r'^https?://'), ''),
+        apiKey: _supplierKeyController.text.trim(),
+      );
       final translationService = TranslationService();
-      translationService.setDeepSeekApiKey(_apiKeyController.text);
-      final models = await translationService.fetchDeepSeekModels();
+      final models = await translationService.fetchModels(test);
 
       if (mounted) {
         setState(() {
-          _deepSeekModels = models;
+          // 同步写回，确保模型获取成功时配置一并生效（无需再点保存）
+          s.protocol = test.protocol;
+          s.host = test.host;
+          s.apiKey = test.apiKey;
+          s.models = models;
+          _supplierProtocol = test.protocol;
+          _supplierModels = models;
+          // 未选过模型时自动选中第一个，避免请求落到默认 deepseek-chat
+          if (_supplierModel.isEmpty && models.isNotEmpty) {
+            s.model = models.first;
+            _supplierModel = models.first;
+          }
           _isLoadingModels = false;
         });
-        await _storage.saveDeepSeekModelsList(models);
+        await _saveSuppliers();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('获取到 ${models.length} 个模型')),
@@ -336,11 +525,13 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _selectDeepSeekModel(String model) async {
-    await _storage.setDeepSeekModel(model);
-    setState(() {
-      _deepSeekModel = model;
-    });
+  Future<void> _selectSupplierModel(String model) async {
+    final s = _currentSupplier;
+    if (s == null) return;
+    s.model = model;
+    _supplierModel = model;
+    await _saveSuppliers();
+    if (mounted) setState(() {});
   }
 
   Future<void> _toggleDarkMode(bool value) async {
@@ -461,7 +652,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _buildTranslationEngineSelector(),
                 if (_transEngine == TranslationEngine.deepSeek) ...[
                   const SizedBox(height: 12),
-                  _buildApiKeyInput(),
+                  _buildSupplierPanel(),
                 ],
                 const SizedBox(height: 24),
                 _buildSectionTitle('关于'),
@@ -1028,52 +1219,126 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildTranslationEngineSelector() {
+    final textColor = _darkMode ? Colors.white : Colors.black87;
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
+    String selectorValue;
+    switch (_transEngine) {
+      case TranslationEngine.myMemory:
+        selectorValue = '__myMemory__';
+        break;
+      case TranslationEngine.google:
+        selectorValue = '__google__';
+        break;
+      case TranslationEngine.deepSeek:
+        selectorValue = _currentSupplier?.id ?? '__myMemory__';
+        break;
+    }
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _darkMode ? const Color(0xFF2A2A3E) : Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: RadioGroup<TranslationEngine>(
-        groupValue: _transEngine,
-        onChanged: (v) => _setTranslationEngine(v!),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                '翻译引擎',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '翻译引擎',
+            style: TextStyle(fontWeight: FontWeight.w500),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(8),
             ),
-            RadioListTile<TranslationEngine>(
-              title: const Text('MyMemory'),
-              subtitle: const Text('免费，无需 API Key', style: TextStyle(fontSize: 12)),
-              value: TranslationEngine.myMemory,
-              activeColor: const Color(0xFF3457D5),
+            child: DropdownButton<String>(
+              value: selectorValue,
+              isExpanded: true,
+              underline: const SizedBox(),
+              style: TextStyle(fontSize: 14, color: textColor),
+              items: [
+                const DropdownMenuItem(
+                  value: '__myMemory__',
+                  child: Text('MyMemory（免费）'),
+                ),
+                const DropdownMenuItem(
+                  value: '__google__',
+                  child: Text('Google 翻译（免费）'),
+                ),
+                const DropdownMenuItem(
+                  value: '__sep__',
+                  enabled: false,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      '── AI 供应商 ──',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ),
+                ),
+                ..._suppliers.map(
+                  (s) => DropdownMenuItem(
+                    value: s.id,
+                    child: Row(
+                      children: [
+                        if (s.isDefault)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Icon(Icons.star, size: 14, color: Colors.amber.shade600),
+                          ),
+                        Flexible(child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null && v != '__sep__') _onEngineOrSupplierChanged(v);
+              },
             ),
-            RadioListTile<TranslationEngine>(
-              title: const Text('Google Translate'),
-              subtitle: const Text('免费，有限额', style: TextStyle(fontSize: 12)),
-              value: TranslationEngine.google,
-              activeColor: const Color(0xFF3457D5),
-            ),
-            RadioListTile<TranslationEngine>(
-              title: const Text('DeepSeek'),
-              subtitle: const Text('需要 API Key，更智能', style: TextStyle(fontSize: 12)),
-              value: TranslationEngine.deepSeek,
-              activeColor: const Color(0xFF3457D5),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '选择 AI 供应商后可使用其 API 翻译与分析',
+            style: TextStyle(fontSize: 12, color: subtitleColor),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildApiKeyInput() {
+  Future<void> _onEngineOrSupplierChanged(String value) async {
+    if (value == '__myMemory__') {
+      await _setTranslationEngine(TranslationEngine.myMemory);
+      return;
+    }
+    if (value == '__google__') {
+      await _setTranslationEngine(TranslationEngine.google);
+      return;
+    }
+    for (final s in _suppliers) {
+      if (s.id == value) {
+        setState(() {
+          _transEngine = TranslationEngine.deepSeek;
+          _activeSupplierId = s.id;
+        });
+        _applySupplierToForm(s);
+        await _storage.setTranslationEngine(TranslationEngine.deepSeek);
+        await _saveSuppliers();
+        return;
+      }
+    }
+  }
+
+  Widget _buildSupplierPanel() {
     final cardColor = _darkMode ? const Color(0xFF2A2A3E) : Colors.white;
+    final textColor = _darkMode ? Colors.white : Colors.black87;
+    final subtitleColor = _darkMode ? Colors.white54 : Colors.black54;
+    final current = _currentSupplier;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
@@ -1084,115 +1349,236 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'DeepSeek API Key',
-            style: TextStyle(fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _apiKeyController,
-            decoration: InputDecoration(
-              hintText: 'sk-xxxxxxxxxxxxxxxx',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            ),
-            obscureText: true,
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saveApiKey,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF3457D5),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text('保存 API Key'),
-            ),
-          ),
-          const SizedBox(height: 20),
           Row(
             children: [
               const Text(
-                '模型选择',
+                'AI 供应商',
                 style: TextStyle(fontWeight: FontWeight.w500),
               ),
               const Spacer(),
-              SizedBox(
-                height: 32,
-                child: OutlinedButton.icon(
-                  onPressed: _isLoadingModels ? null : _fetchDeepSeekModels,
-                  icon: _isLoadingModels
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh, size: 16),
-                  label: Text(_isLoadingModels ? '获取中...' : '获取模型列表'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    textStyle: const TextStyle(fontSize: 12),
-                    side: const BorderSide(color: Color(0xFF3457D5)),
-                    foregroundColor: const Color(0xFF3457D5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
+              TextButton.icon(
+                onPressed: () => _showSupplierDialog(),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('新增供应商'),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF3457D5),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          if (_deepSeekModels.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _deepSeekModel,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: _darkMode ? Colors.white70 : Colors.black54,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: DropdownButton<String>(
+              value: current?.id,
+              isExpanded: true,
+              underline: const SizedBox(),
+              style: TextStyle(fontSize: 14, color: textColor),
+              items: _suppliers
+                  .map((s) => DropdownMenuItem(
+                        value: s.id,
+                        child: Row(
+                          children: [
+                            if (s.isDefault)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Icon(Icons.star, size: 14, color: Colors.amber.shade600),
+                              ),
+                            Flexible(child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                          ],
+                        ),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) {
+                  for (final s in _suppliers) {
+                    if (s.id == v) {
+                      _selectSupplier(s);
+                      break;
+                    }
+                  }
+                }
+              },
+            ),
+          ),
+          if (current != null) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Text(
+                  '${current.protocol}://${current.host}',
+                  style: TextStyle(fontSize: 12, color: subtitleColor),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                textAlign: TextAlign.center,
-              ),
-            )
-          else
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: DropdownButton<String>(
-                value: _deepSeekModels.contains(_deepSeekModel)
-                    ? _deepSeekModel
-                    : _deepSeekModels.first,
-                isExpanded: true,
-                underline: const SizedBox(),
-                style: TextStyle(
-                  fontSize: 14,
-                  color: _darkMode ? Colors.white : Colors.black87,
+                const Spacer(),
+                if (!current.isDefault)
+                  TextButton(
+                    onPressed: _deleteSupplier,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('删除', style: TextStyle(fontSize: 13)),
+                  ),
+                TextButton(
+                  onPressed: () => _showSupplierDialog(existing: current),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF3457D5),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('编辑', style: TextStyle(fontSize: 13)),
                 ),
-                items: _deepSeekModels
-                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) _selectDeepSeekModel(v);
-                },
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                DropdownButton<String>(
+                  value: _supplierProtocol,
+                  underline: const SizedBox(),
+                  style: TextStyle(fontSize: 14, color: textColor),
+                  items: const [
+                    DropdownMenuItem(value: 'https', child: Text('https')),
+                    DropdownMenuItem(value: 'http', child: Text('http')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _supplierProtocol = v);
+                  },
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _supplierHostController,
+                    decoration: InputDecoration(
+                      hintText: 'api.deepseek.com/v1',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _supplierKeyController,
+              decoration: InputDecoration(
+                labelText: 'API Key',
+                hintText: 'sk-xxxxxxxxxxxxxxxx',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+              obscureText: true,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _saveSupplier,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF3457D5),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: const Text('保存供应商设置'),
               ),
             ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                const Text(
+                  '模型选择',
+                  style: TextStyle(fontWeight: FontWeight.w500),
+                ),
+                const Spacer(),
+                SizedBox(
+                  height: 32,
+                  child: OutlinedButton.icon(
+                    onPressed: _isLoadingModels ? null : _fetchSupplierModels,
+                    icon: _isLoadingModels
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh, size: 16),
+                    label: Text(_isLoadingModels ? '获取中...' : '获取模型列表'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: const TextStyle(fontSize: 12),
+                      side: const BorderSide(color: Color(0xFF3457D5)),
+                      foregroundColor: const Color(0xFF3457D5),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_supplierModels.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade300),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _supplierModel.isNotEmpty ? _supplierModel : '（点击上方按钮获取模型列表）',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: _darkMode ? Colors.white70 : Colors.black54,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade300),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: DropdownButton<String>(
+                  value: _supplierModels.contains(_supplierModel)
+                      ? _supplierModel
+                      : _supplierModels.first,
+                  isExpanded: true,
+                  underline: const SizedBox(),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: textColor,
+                  ),
+                  items: _supplierModels
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) _selectSupplierModel(v);
+                  },
+                ),
+              ),
+          ],
         ],
       ),
     );

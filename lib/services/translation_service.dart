@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../models/ai_supplier.dart';
 
 enum TranslationEngine {
   myMemory,   // MyMemory (免费，无需 API Key)
   google,     // Google Translate
-  deepSeek,   // DeepSeek API
+  deepSeek,   // AI API（DeepSeek 或自定义供应商）
 }
 
 class TranslationResult {
@@ -28,40 +29,44 @@ class TranslationService {
   // Google Translate API (免费有限额)
   static const String googleTranslateUrl = 'https://translate.googleapis.com/translate_a/single';
   
-  // DeepSeek API
+  // DeepSeek API（兜底地址，正常情况下使用供应商自定义地址）
   static const String deepSeekUrl = 'https://api.deepseek.com/v1/chat/completions';
   static const String deepSeekModelsUrl = 'https://api.deepseek.com/v1/models';
 
   TranslationEngine _engine = TranslationEngine.myMemory;
-  String? _deepSeekApiKey;
-  String _deepSeekModel = 'deepseek-chat';
+  AISupplier? _supplier;
 
   TranslationEngine get engine => _engine;
-  String? get deepSeekApiKey => _deepSeekApiKey;
-  String get deepSeekModel => _deepSeekModel;
+  AISupplier? get supplier => _supplier;
 
   void setEngine(TranslationEngine engine) {
     _engine = engine;
   }
 
-  void setDeepSeekApiKey(String? apiKey) {
-    _deepSeekApiKey = apiKey;
+  void setSupplier(AISupplier? supplier) {
+    _supplier = supplier;
   }
 
-  void setDeepSeekModel(String model) {
-    _deepSeekModel = model;
-  }
+  String get _chatUrl => (_supplier != null && _supplier!.host.isNotEmpty)
+      ? _supplier!.chatUrl
+      : deepSeekUrl;
 
-  /// Fetch available models from DeepSeek API
-  Future<List<String>> fetchDeepSeekModels() async {
-    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+  String get _aiApiKey => _supplier?.apiKey ?? '';
+
+  String get _aiModel => _supplier?.displayModel ?? 'deepseek-chat';
+
+  String get _engineName => _supplier?.name.isNotEmpty == true ? _supplier!.name : 'AI';
+
+  /// Fetch available models from AI 供应商 API
+  Future<List<String>> fetchModels(AISupplier supplier) async {
+    if (supplier.apiKey.isEmpty) {
       throw Exception('请先设置 API Key');
     }
 
     final response = await http.get(
-      Uri.parse(deepSeekModelsUrl),
+      Uri.parse(supplier.host.isNotEmpty ? supplier.modelsUrl : deepSeekModelsUrl),
       headers: {
-        'Authorization': 'Bearer $_deepSeekApiKey',
+        'Authorization': 'Bearer ${supplier.apiKey}',
       },
     ).timeout(const Duration(seconds: 15));
 
@@ -193,13 +198,13 @@ class TranslationService {
     }
   }
 
-  /// DeepSeek API 翻译
+  /// AI API 翻译
   Future<TranslationResult> _translateDeepSeek(String text, String from, String to) async {
-    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+    if (_aiApiKey.isEmpty) {
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
-        error: '请先设置 DeepSeek API Key',
+        engine: _engineName,
+        error: '请先设置 AI API Key',
       );
     }
 
@@ -224,13 +229,13 @@ class TranslationService {
 翻译:''';
 
       final response = await http.post(
-        Uri.parse(deepSeekUrl),
+        Uri.parse(_chatUrl),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_deepSeekApiKey',
+          'Authorization': 'Bearer $_aiApiKey',
         },
         body: jsonEncode({
-          'model': _deepSeekModel,
+          'model': _aiModel,
           'messages': [
             {'role': 'user', 'content': prompt}
           ],
@@ -248,7 +253,7 @@ class TranslationService {
             final translated = message['content'] as String? ?? '';
             return TranslationResult(
               translatedText: translated.trim(),
-              engine: 'DeepSeek',
+              engine: _engineName,
             );
           }
         }
@@ -257,32 +262,32 @@ class TranslationService {
         final error = errorData['error']?['message'] ?? 'API 错误';
         return TranslationResult(
           translatedText: '',
-          engine: 'DeepSeek',
+          engine: _engineName,
           error: error,
         );
       }
 
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
+        engine: _engineName,
         error: '翻译失败',
       );
     } catch (e) {
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
+        engine: _engineName,
         error: '网络错误: $e',
       );
     }
   }
 
-  /// DeepSeek 深度分析句子 - 语法/词汇/翻译等
+  /// AI 深度分析句子 - 语法/词汇/翻译等
   Future<TranslationResult> analyzeSentence(String text, {String from = 'en', String to = 'zh-CN'}) async {
-    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+    if (_aiApiKey.isEmpty) {
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
-        error: '请先在设置中填写 DeepSeek API Key',
+        engine: _engineName,
+        error: '请先在设置中填写 AI API Key',
       );
     }
 
@@ -311,13 +316,13 @@ class TranslationService {
 ''';
 
       final response = await http.post(
-        Uri.parse(deepSeekUrl),
+        Uri.parse(_chatUrl),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_deepSeekApiKey',
+          'Authorization': 'Bearer $_aiApiKey',
         },
         body: jsonEncode({
-          'model': _deepSeekModel,
+          'model': _aiModel,
           'messages': [
             {'role': 'user', 'content': prompt}
           ],
@@ -335,7 +340,7 @@ class TranslationService {
             final content = message['content'] as String? ?? '';
             return TranslationResult(
               translatedText: content.trim(),
-              engine: 'DeepSeek 深度分析',
+              engine: '$_engineName 深度分析',
             );
           }
         }
@@ -344,44 +349,44 @@ class TranslationService {
         final error = errorData['error']?['message'] ?? 'API 错误';
         return TranslationResult(
           translatedText: '',
-          engine: 'DeepSeek',
+          engine: _engineName,
           error: error,
         );
       }
 
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
+        engine: _engineName,
         error: '分析失败',
       );
     } catch (e) {
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
+        engine: _engineName,
         error: '网络错误: $e',
       );
     }
   }
 
-  /// DeepSeek 使用自定义提示词分析
+  /// AI 使用自定义提示词分析
   Future<TranslationResult> analyzeWithCustomPrompt(String text, String prompt) async {
-    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
+    if (_aiApiKey.isEmpty) {
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
-        error: '请先在设置中填写 DeepSeek API Key',
+        engine: _engineName,
+        error: '请先在设置中填写 AI API Key',
       );
     }
 
     try {
       final response = await http.post(
-        Uri.parse(deepSeekUrl),
+        Uri.parse(_chatUrl),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_deepSeekApiKey',
+          'Authorization': 'Bearer $_aiApiKey',
         },
         body: jsonEncode({
-          'model': _deepSeekModel,
+          'model': _aiModel,
           'messages': [
             {'role': 'user', 'content': prompt}
           ],
@@ -399,7 +404,7 @@ class TranslationService {
             final content = message['content'] as String? ?? '';
             return TranslationResult(
               translatedText: content.trim(),
-              engine: 'DeepSeek AI',
+              engine: '$_engineName AI',
             );
           }
         }
@@ -408,40 +413,40 @@ class TranslationService {
         final error = errorData['error']?['message'] ?? 'API 错误';
         return TranslationResult(
           translatedText: '',
-          engine: 'DeepSeek',
+          engine: _engineName,
           error: error,
         );
       }
 
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
+        engine: _engineName,
         error: '分析失败',
       );
     } catch (e) {
       return TranslationResult(
         translatedText: '',
-        engine: 'DeepSeek',
+        engine: _engineName,
         error: '网络错误: $e',
       );
     }
   }
 
-  /// DeepSeek 流式分析
+  /// AI 流式分析
   Stream<String> analyzeWithCustomPromptStream(String text, String prompt) async* {
-    if (_deepSeekApiKey == null || _deepSeekApiKey!.isEmpty) {
-      yield '错误：请先在设置中填写 DeepSeek API Key';
+    if (_aiApiKey.isEmpty) {
+      yield '错误：请先在设置中填写 AI API Key';
       return;
     }
 
     try {
-      final request = http.Request('POST', Uri.parse(deepSeekUrl));
+      final request = http.Request('POST', Uri.parse(_chatUrl));
       request.headers.addAll({
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer $_deepSeekApiKey',
+        'Authorization': 'Bearer $_aiApiKey',
       });
       request.body = jsonEncode({
-        'model': _deepSeekModel,
+        'model': _aiModel,
         'messages': [
           {'role': 'user', 'content': prompt}
         ],

@@ -863,11 +863,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
     try {
       final engine = await _storage.getTranslationEngine();
-      final apiKey = await _storage.getDeepSeekApiKey();
-      final model = await _storage.getDeepSeekModel();
+      final supplier = await _storage.getActiveSupplier();
       _translationService.setEngine(engine);
-      _translationService.setDeepSeekApiKey(apiKey);
-      if (model != null) _translationService.setDeepSeekModel(model);
+      _translationService.setSupplier(supplier);
 
       // 收集段落并发送到Dart
       final completer = Completer<List<dynamic>>();
