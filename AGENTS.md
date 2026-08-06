@@ -22,8 +22,8 @@ Flutter Android-only app（MWebReader，包名 `m_web_reader` / `com.mwebreader.
 ## 架构要点
 
 - `lib/pages/reader_page.dart` 是核心：WebView 阅读器，注入 JS 实现查词/整句翻译/长按/滚动位置保存/捏合缩放
-- **缩放实现很脆弱，是本仓库最重要的历史教训**：缩放用 `document.documentElement.style.zoom`，并给所有 `position: fixed` 元素设补偿 `zoom: 1/z`（MutationObserver 监听动态弹层）。**禁止改回 `transform: scale`**——任何非 none 的 transform 会把 fixed 弹层钉在 body 左上角（知乎电脑模式评论弹窗/图片查看器错位）；纯 CSS zoom 会让 `getBoundingClientRect` 膨胀、JS 测量的动画（如图片查看器进场）坐标错乱。缩放范围 0.3–5.0，按站点持久化
-- 电脑模式 = 桌面 UA + 每站点开关（StorageService）；弹层会按 1× 渲染（比缩放后的页面大，属预期取舍）
+- **缩放实现很脆弱，是本仓库最重要的历史教训**：缩放用 `document.documentElement.style.zoom`，并给 `position: fixed` 元素设补偿 `zoom: 1/z`（MutationObserver 监听动态弹层，插层 400ms 后复检一次以覆盖动画入场）。补偿是**选择性的**（`shouldCompensate`）：全屏/居中大弹层（如知乎"查看全部评论"）不补偿、跟随主窗口缩放；媒体查看器（类名含 viewer/lightbox 或内含大图）与小型弹层（菜单/提示）才补偿。**禁止改回 `transform: scale`**——任何非 none 的 transform 会把 fixed 弹层钉在 body 左上角（知乎电脑模式评论弹窗/图片查看器错位）；纯 CSS zoom 会让 `getBoundingClientRect` 膨胀、JS 测量的动画（如图片查看器进场）坐标错乱。缩放范围 0.3–5.0，按站点持久化
+- 电脑模式 = 桌面 UA + 每站点开关（StorageService）；被补偿的弹层按 1× 渲染（比缩放后的页面大，属预期取舍，仅剩媒体查看器与小型弹层受影响）
 - 设置页备份导出文件名前缀 `mwebreader_backup_<timestamp>.json`；导入后首页在从设置页返回时刷新收藏/历史/生词（home_page.dart 里 await push 后 reload）
 - 数据层：`lib/services/storage_service.dart` 封装 shared_preferences；本地词典走 jsmdict + 本地 loopback HTTP 服务
 - `android/app/src/main/kotlin/com/mwebreader/app/MainActivity.kt`；`android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java` 已入库，flutter build 会重新生成

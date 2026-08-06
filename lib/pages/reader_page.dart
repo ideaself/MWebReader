@@ -620,11 +620,31 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             var dy = t[0].clientY - t[1].clientY;
             return Math.sqrt(dx*dx + dy*dy);
           }
+          function looksLikeMediaViewer(el) {
+            var cls = (typeof el.className === 'string') ? el.className : '';
+            if (/viewer|lightbox|zoom-image|photo-view/i.test(cls + ' ' + (el.id || ''))) return true;
+            var imgs = el.querySelectorAll ? el.querySelectorAll('img') : [];
+            for (var gi = 0; gi < imgs.length; gi++) {
+              if (imgs[gi].naturalWidth >= 300) return true;
+            }
+            return false;
+          }
+          function shouldCompensate(el) {
+            var r = el.getBoundingClientRect();
+            var vw = window.innerWidth, vh = window.innerHeight;
+            if (r.width === 0 || r.height === 0) return true;
+            var full = r.width >= vw * 0.85 && r.height >= vh * 0.85;
+            var centered = Math.abs((r.left + r.width / 2) - vw / 2) < vw * 0.15
+                && r.width >= vw * 0.4 && r.height >= vh * 0.4;
+            if (full || centered) return looksLikeMediaViewer(el);
+            return true;
+          }
           function applyFixedZoom(z) {
             var k = (z === 1) ? '' : (1 / z);
             var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
             for (var li = 0; li < list.length; li++) {
-              if (list[li].isConnected) list[li].style.zoom = k;
+              var el = list[li];
+              if (el.isConnected) el.style.zoom = shouldCompensate(el) ? k : '';
             }
             if (!window.__fixedSwept__) {
               window.__fixedSwept__ = true;
@@ -632,7 +652,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               for (var i = 0; i < kids.length; i++) {
                 var el = kids[i];
                 if (getComputedStyle(el).position === 'fixed') {
-                  el.style.zoom = k;
+                  el.style.zoom = shouldCompensate(el) ? k : '';
                   list.push(el);
                 }
               }
@@ -662,8 +682,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     if (getComputedStyle(all[ai]).position === 'fixed') targets.push(all[ai]);
                   }
                   for (var ti = 0; ti < targets.length; ti++) {
-                    targets[ti].style.zoom = k;
-                    if (list.indexOf(targets[ti]) < 0) list.push(targets[ti]);
+                    var tEl = targets[ti];
+                    tEl.style.zoom = shouldCompensate(tEl) ? k : '';
+                    if (list.indexOf(tEl) < 0) list.push(tEl);
+                    (function(el) {
+                      setTimeout(function() {
+                        if (!el.isConnected) return;
+                        el.style.zoom = shouldCompensate(el) ? k : '';
+                      }, 400);
+                    })(tEl);
                   }
                 }
               }
