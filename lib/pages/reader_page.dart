@@ -44,6 +44,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _articleCounted = false;
   bool _desktopMode = false;
   double _zoomLevel = 1.0;
+  // 弹层补偿判定调试日志（logcat 过滤 zoomDebug），验证用；稳定后可置 false
+  static const bool _kZoomDebugLogs = true;
 
   static const String _desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -638,42 +640,108 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             var dy = t[0].clientY - t[1].clientY;
             return Math.sqrt(dx*dx + dy*dy);
           }
-          function looksLikeMediaViewer(el) {
-            var cls = (typeof el.className === 'string') ? el.className : '';
-            if (/viewer|lightbox|zoom-image|photo-view/i.test(cls + ' ' + (el.id || ''))) return true;
-            var imgs = el.querySelectorAll ? el.querySelectorAll('img') : [];
-            for (var gi = 0; gi < imgs.length; gi++) {
-              if (imgs[gi].naturalWidth >= 300) return true;
-            }
-            return false;
+          var DEBUG = $_kZoomDebugLogs;
+          function debugLog(el, phase, extra) {
+            if (!DEBUG) return;
+            try {
+              var r = el.getBoundingClientRect();
+              ReaderChannel.postMessage(JSON.stringify({
+                type: 'zoomDebug', phase: phase, extra: '' + extra,
+                cls: ('' + el.className).slice(0, 80), id: el.id || '',
+                w: Math.round(r.width), h: Math.round(r.height),
+                l: Math.round(r.left), t: Math.round(r.top),
+                vw: window.innerWidth, vh: window.innerHeight
+              }));
+            } catch (e) {}
           }
-          function shouldCompensate(el) {
+          function curK() {
+            var z = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1;
+            return (z === 1) ? '' : (1 / z);
+          }
+          // ≥97%×97% 视口的全屏覆盖层（背板/wrapper）不补偿：补偿会让 inset:0
+          // 容器缩小到盖不住屏幕；其内部真正的弹窗主体由 tuneCover 单独补补偿
+          function isCover(el) {
+            var st;
+            try { st = getComputedStyle(el); } catch (e) { return false; }
+            if (!st || st.display === 'none' || st.visibility === 'hidden') return false;
             var r = el.getBoundingClientRect();
-            var vw = window.innerWidth, vh = window.innerHeight;
-            if (r.width === 0 || r.height === 0) return true;
-            var full = r.width >= vw * 0.85 && r.height >= vh * 0.85;
-            var centered = Math.abs((r.left + r.width / 2) - vw / 2) < vw * 0.15
-                && r.width >= vw * 0.4 && r.height >= vh * 0.4;
-            if (full || centered) return looksLikeMediaViewer(el);
-            return true;
+            if (r.width <= 0 || r.height <= 0) return false;
+            return r.width >= window.innerWidth * 0.97 && r.height >= window.innerHeight * 0.97;
+          }
+          function applyEl(el) {
+            el.style.zoom = el.__zoomCover__ ? '' : curK();
+          }
+          var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
+          // 全屏容器内的最大可见非覆盖元素即弹窗主体（多为静态节点，不在 fixed
+          // 跟踪范围内），补上 1/z 使其按 1× 渲染
+          function tuneCover(el) {
+            try {
+              var best = null, area = 0;
+              var all = el.querySelectorAll('*');
+              var cap = Math.min(all.length, 300);
+              for (var i = 0; i < cap; i++) {
+                var d = all[i];
+                if (!d.isConnected) continue;
+                var st;
+                try { st = getComputedStyle(d); } catch (e) { continue; }
+                if (st.display === 'none' || st.visibility === 'hidden') continue;
+                var r = d.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) continue;
+                if (r.width >= window.innerWidth * 0.97 && r.height >= window.innerHeight * 0.97) continue;
+                var a = r.width * r.height;
+                if (a > area) { area = a; best = d; }
+              }
+              if (best) {
+                best.style.zoom = curK();
+                if (list.indexOf(best) < 0) { best.__zoomInner__ = true; list.push(best); }
+                debugLog(best, 'cover-inner', 'k');
+              }
+            } catch (e) {}
+          }
+          // 每个元素判两次（插入时 + 600ms 稳定复检，覆盖入场动画/异步内容），之后冻结结论
+          function decide(el, finalPass) {
+            if (el.__zoomDecided__ && !finalPass) { applyEl(el); return; }
+            el.__zoomCover__ = isCover(el);
+            if (finalPass) el.__zoomDecided__ = true;
+            applyEl(el);
+            debugLog(el, finalPass ? 'settle' : 'track', el.__zoomCover__ ? 'cover' : 'comp');
+            if (el.__zoomCover__ && finalPass) tuneCover(el);
+          }
+          function trackIfFixed(el) {
+            var st;
+            try { st = getComputedStyle(el); } catch (e) { return; }
+            if (!st || st.position !== 'fixed') return;
+            if (list.indexOf(el) >= 0) { applyEl(el); return; }
+            list.push(el);
+            decide(el, false);
+            setTimeout(function() {
+              if (!el.isConnected) return;
+              decide(el, true);
+            }, 600);
+          }
+          var MAX_SCAN = 400;
+          function scanForFixed(rootEl) {
+            if (!rootEl || rootEl.__zoomScanned__) return;
+            rootEl.__zoomScanned__ = true;
+            var count = 0;
+            var stack = [rootEl];
+            while (stack.length && count < MAX_SCAN) {
+              var e2 = stack.pop();
+              if (e2.nodeType !== 1) continue;
+              count++;
+              trackIfFixed(e2);
+              var kids = e2.children;
+              for (var i2 = 0; i2 < kids.length; i2++) stack.push(kids[i2]);
+            }
           }
           function applyFixedZoom(z) {
-            var k = (z === 1) ? '' : (1 / z);
-            var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
-            for (var li = 0; li < list.length; li++) {
-              var el = list[li];
-              if (el.isConnected) el.style.zoom = shouldCompensate(el) ? k : '';
-            }
             if (!window.__fixedSwept__) {
               window.__fixedSwept__ = true;
-              var kids = document.body.children;
-              for (var i = 0; i < kids.length; i++) {
-                var el = kids[i];
-                if (getComputedStyle(el).position === 'fixed') {
-                  el.style.zoom = shouldCompensate(el) ? k : '';
-                  list.push(el);
-                }
-              }
+              scanForFixed(document.body);
+            }
+            for (var li = 0; li < list.length; li++) {
+              var el = list[li];
+              if (el.isConnected) applyEl(el);
             }
           }
           window.__applyFixedZoom__ = applyFixedZoom;
@@ -685,35 +753,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           }
           if (!window.__shieldObserver__) {
             window.__shieldObserver__ = new MutationObserver(function(muts) {
-              var z = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1;
-              var k = (z === 1) ? '' : (1 / z);
-              var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
               for (var mi = 0; mi < muts.length; mi++) {
                 var nodes = muts[mi].addedNodes;
                 for (var ni = 0; ni < nodes.length; ni++) {
                   var n = nodes[ni];
                   if (n.nodeType !== 1) continue;
-                  var targets = [];
-                  if (getComputedStyle(n).position === 'fixed') targets.push(n);
-                  var all = n.querySelectorAll ? n.querySelectorAll('*') : [];
-                  for (var ai = 0; ai < all.length; ai++) {
-                    if (getComputedStyle(all[ai]).position === 'fixed') targets.push(all[ai]);
-                  }
-                  for (var ti = 0; ti < targets.length; ti++) {
-                    var tEl = targets[ti];
-                    tEl.style.zoom = shouldCompensate(tEl) ? k : '';
-                    if (list.indexOf(tEl) < 0) list.push(tEl);
-                    (function(el) {
-                      setTimeout(function() {
-                        if (!el.isConnected) return;
-                        el.style.zoom = shouldCompensate(el) ? k : '';
-                      }, 400);
-                    })(tEl);
-                  }
+                  scanForFixed(n);
                 }
               }
             });
-            window.__shieldObserver__.observe(document.body, {childList: true});
+            // subtree:true 覆盖挂进 portal 容器的弹窗——旧版只看 body 直接子节点，
+            // portal 弹窗漏补偿、按主缩放渲染过大超出右缘
+            window.__shieldObserver__.observe(document.body, {childList: true, subtree: true});
           }
           document.addEventListener('touchstart', function(e) {
             if (e.touches.length === 2) {
@@ -1102,6 +1153,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         final batchData = data['data'] as List?;
         if (batchData != null && _translateCompleter != null && !_translateCompleter!.isCompleted) {
           _translateCompleter!.complete(batchData);
+        }
+      } else if (type == 'zoomDebug') {
+        if (_kZoomDebugLogs) {
+          debugPrint('zoomDebug[${data['phase']}] ${data['extra']} '
+              '${data['cls']}#${data['id']} '
+              'rect=${data['w']}x${data['h']}@(${data['l']},${data['t']}) '
+              'vp=${data['vw']}x${data['vh']}');
         }
       }
     } catch (e) {
