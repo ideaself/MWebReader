@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'dart:async';
 import 'dart:convert';
 import '../models/history_item.dart';
@@ -46,6 +47,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   double _zoomLevel = 1.0;
   // 弹层补偿判定调试日志（logcat 过滤 zoomDebug），验证用；稳定后可置 false
   static const bool _kZoomDebugLogs = true;
+  // --dart-define=WEBVIEW_DEBUG=true 时打开 WebView 远程调试（adb forward 后用 CDP 查真实页面）
+  static const bool _kWebViewDebug = bool.fromEnvironment('WEBVIEW_DEBUG');
 
   static const String _desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -374,6 +377,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   Future<void> _initWebView() async {
+    if (_kWebViewDebug) {
+      await AndroidWebViewController.enableDebugging(true);
+    }
     final bgColor = _darkMode ? const Color(0xFF1A1A2E) : Colors.white;
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -654,58 +660,89 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               }));
             } catch (e) {}
           }
+          function zNow() {
+            return parseFloat(document.documentElement.getAttribute('data-zoom')) || 1;
+          }
           function curK() {
-            var z = parseFloat(document.documentElement.getAttribute('data-zoom')) || 1;
+            var z = zNow();
             return (z === 1) ? '' : (1 / z);
           }
-          // ≥97%×97% 视口的全屏覆盖层（背板/wrapper）不补偿：补偿会让 inset:0
-          // 容器缩小到盖不住屏幕；其内部真正的弹窗主体由 tuneCover 单独补补偿
-          function isCover(el) {
+          // 占满“布局视口”的浮层（背板/全屏容器）：宽度须落在视口附近，高度≥视口高。
+          // 宽度必须有上限——只判下限会把“放大后比视口还宽”的定宽弹窗误当成背板，
+          // 于是不补偿、按主缩放渲染，字体特大且右侧被裁（1.10.1 及之前的病根）。
+          // 返回 null 表示元素当前不可见，先不判（等 600ms 复检）。
+          function isViewportFilling(el) {
             var st;
-            try { st = getComputedStyle(el); } catch (e) { return false; }
-            if (!st || st.display === 'none' || st.visibility === 'hidden') return false;
+            try { st = getComputedStyle(el); } catch (e) { return null; }
+            if (!st || st.display === 'none' || st.visibility === 'hidden') return null;
             var r = el.getBoundingClientRect();
-            if (r.width <= 0 || r.height <= 0) return false;
-            return r.width >= window.innerWidth * 0.97 && r.height >= window.innerHeight * 0.97;
+            if (r.width <= 0 || r.height <= 0) return null;
+            var vw = window.innerWidth, vh = window.innerHeight;
+            return r.width >= vw * 0.97 && r.width <= vw * 1.03 && r.height >= vh * 0.97;
+          }
+          // 全屏浮层不做 1/z 补偿，改为锚定到“真正可见的客户区”：
+          // WebView 里布局视口（innerWidth）远大于可见客户区，全屏层按布局视口铺开，
+          // 内部居中弹窗会偏出屏幕右缘（显示不全）；而补偿 1/z 又会把整层内容放大
+          // 1/z 倍，溢出后被容器裁掉（字体特大）。锚定后该层盒=可见客户区，内容按
+          // 主缩放重排进屏幕：字号与正文一致，且完整可见可滚动。
+          var ANCHOR_PROPS = ['left', 'top', 'right', 'bottom', 'margin', 'width', 'height'];
+          function anchorToVisible(el) {
+            var cw = document.documentElement.clientWidth;
+            var ch = document.documentElement.clientHeight;
+            if (cw <= 0 || ch <= 0) return;
+            if (!el.__zoomAnchorSaved__) {
+              var saved = {};
+              for (var i = 0; i < ANCHOR_PROPS.length; i++) {
+                var p = ANCHOR_PROPS[i];
+                saved[p] = [el.style.getPropertyValue(p), el.style.getPropertyPriority(p)];
+              }
+              el.__zoomAnchorSaved__ = saved;
+            }
+            // 盒尺寸要用 CSS px 写（渲染值 = CSS px × z），故除以当前缩放
+            var k = zNow();
+            el.style.setProperty('left', '0', 'important');
+            el.style.setProperty('top', '0', 'important');
+            el.style.setProperty('right', 'auto', 'important');
+            el.style.setProperty('bottom', 'auto', 'important');
+            el.style.setProperty('margin', '0', 'important');
+            el.style.setProperty('width', (cw / k) + 'px', 'important');
+            el.style.setProperty('height', (ch / k) + 'px', 'important');
+            el.__zoomAnchored__ = true;
+          }
+          function setComp(el) {
+            if (!el.__zoomSelf__) { el.__zoomOrig__ = el.style.zoom || ''; el.__zoomSelf__ = true; }
+            el.style.zoom = curK();
+          }
+          function clearComp(el) {
+            if (!el.__zoomSelf__) return;
+            el.style.zoom = el.__zoomOrig__ || '';
+            el.__zoomSelf__ = false;
           }
           function applyEl(el) {
-            el.style.zoom = el.__zoomCover__ ? '' : curK();
+            if (el.__zoomAnchored__) {
+              var st;
+              try { st = getComputedStyle(el); } catch (e) { return; }
+              if (!st || st.display === 'none' || st.visibility === 'hidden' || st.position !== 'fixed') return;
+              anchorToVisible(el);
+              return;
+            }
+            setComp(el);
           }
           var list = window.__fixedZoomEls__ || (window.__fixedZoomEls__ = []);
-          // 全屏容器内的最大可见非覆盖元素即弹窗主体（多为静态节点，不在 fixed
-          // 跟踪范围内），补上 1/z 使其按 1× 渲染
-          function tuneCover(el) {
-            try {
-              var best = null, area = 0;
-              var all = el.querySelectorAll('*');
-              var cap = Math.min(all.length, 300);
-              for (var i = 0; i < cap; i++) {
-                var d = all[i];
-                if (!d.isConnected) continue;
-                var st;
-                try { st = getComputedStyle(d); } catch (e) { continue; }
-                if (st.display === 'none' || st.visibility === 'hidden') continue;
-                var r = d.getBoundingClientRect();
-                if (r.width <= 0 || r.height <= 0) continue;
-                if (r.width >= window.innerWidth * 0.97 && r.height >= window.innerHeight * 0.97) continue;
-                var a = r.width * r.height;
-                if (a > area) { area = a; best = d; }
-              }
-              if (best) {
-                best.style.zoom = curK();
-                if (list.indexOf(best) < 0) { best.__zoomInner__ = true; list.push(best); }
-                debugLog(best, 'cover-inner', 'k');
-              }
-            } catch (e) {}
-          }
           // 每个元素判两次（插入时 + 600ms 稳定复检，覆盖入场动画/异步内容），之后冻结结论
           function decide(el, finalPass) {
+            if (el.__zoomAnchored__) { anchorToVisible(el); return; }
             if (el.__zoomDecided__ && !finalPass) { applyEl(el); return; }
-            el.__zoomCover__ = isCover(el);
+            var full = isViewportFilling(el);
+            if (full === null) { return; }
             if (finalPass) el.__zoomDecided__ = true;
-            applyEl(el);
-            debugLog(el, finalPass ? 'settle' : 'track', el.__zoomCover__ ? 'cover' : 'comp');
-            if (el.__zoomCover__ && finalPass) tuneCover(el);
+            if (full) {
+              clearComp(el);
+              anchorToVisible(el);
+            } else {
+              setComp(el);
+            }
+            debugLog(el, finalPass ? 'settle' : 'track', full ? 'anchor' : 'comp');
           }
           function trackIfFixed(el) {
             var st;
@@ -766,6 +803,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             // portal 弹窗漏补偿、按主缩放渲染过大超出右缘
             window.__shieldObserver__.observe(document.body, {childList: true, subtree: true});
           }
+          // 旋转/可见视口尺寸变化后，锚定尺寸要跟着重算
+          window.addEventListener('resize', function() {
+            setTimeout(function() { applyFixedZoom(zNow()); }, 300);
+          });
           document.addEventListener('touchstart', function(e) {
             if (e.touches.length === 2) {
               initDist = dist(e.touches);

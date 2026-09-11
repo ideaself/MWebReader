@@ -22,8 +22,21 @@ Flutter Android-only app（MWebReader，包名 `m_web_reader` / `com.mwebreader.
 ## 架构要点
 
 - `lib/pages/reader_page.dart` 是核心：WebView 阅读器，注入 JS 实现查词/整句翻译/长按/滚动位置保存/捏合缩放
-- **缩放实现很脆弱，是本仓库最重要的历史教训**：缩放用 `document.documentElement.style.zoom`，并给所有 `position: fixed` 弹层设补偿 `zoom: 1/z`（按 1× 渲染，位置与坐标计算才正确）。唯一例外是 ≥97%×97% 视口的全屏覆盖层（背板/wrapper，`isCover`）——补偿会让 inset:0 容器缩小到盖不住屏；其内部真正的弹窗主体由 `tuneCover` 找最大可见非覆盖元素单独补 `1/z`。判定每个元素只做两次（插入时 + 600ms 稳定复检，覆盖入场动画），之后冻结结论防反复横跳。覆盖范围：初始化时对 body 做有上限的 DFS 全扫 + MutationObserver `{childList:true, subtree:true}` 监听动态弹层——**必须 subtree**，只看 body 直接子节点会漏掉 portal 容器挂载的弹窗（漏掉的按主缩放渲染、过大超出右缘，1.10.0 及之前的顽疾）；扫描护栏 MAX_SCAN=400、`__zoomScanned__` 去重。调试开关 `_kZoomDebugLogs`（reader_page.dart），开启时判定经 ReaderChannel 上报，logcat 过滤 `zoomDebug`。**禁止改回 `transform: scale`**——任何非 none 的 transform 会把 fixed 弹层钉在 body 左上角；纯 CSS zoom 会让 `getBoundingClientRect` 膨胀、JS 测量的动画坐标错乱。**也禁止回到"选择性补偿/居中大弹层跟随主缩放"方案**（7350d30→1.10.0 实测：知乎评论弹窗与"查看全部回复"错位/过大/被裁，用户明确否决）。缩放范围 0.3–5.0，按站点持久化
-- 电脑模式 = 桌面 UA + 每站点开关（StorageService）；弹层一律按 1× 渲染（比缩放后的内容小，属预期取舍）
+- **缩放实现很脆弱，是本仓库最重要的历史教训**。1.10.2 用真机（adb + WebView 远程调试 + CDP）实测后重写了弹层处理，先记住这些**实测事实**（旧文档里"补偿会让 inset:0 容器缩小到盖不住屏"是错的）：
+  - 缩放用 `document.documentElement.style.zoom = z`；CSS px 的渲染尺寸 = `CSS px × z`，`getBoundingClientRect()` 返回的就是这个渲染值。
+  - rect 空间 = **可见客户区**，1:1（实测手机 385×730 CSS px）；而 `window.innerWidth/innerHeight` 是**布局视口**，本 WebView 上 ≈ `设备宽 × z`（z=0.52→629×1192，z=1→1210×2292，z≥1.27 钳到 1541×2918），远大于可见客户区。
+  - `position: fixed` 的盒子按**布局视口**铺开，全屏背板/容器因此比屏幕大得多；给这种元素加 `zoom: 1/z` **不会**让它的盒子缩小（盒尺寸由包含块决定），但会让整层内容放大 1/z 倍。
+- 弹层处理规则（`_setupZoomListener` 注入的 JS）：
+  - **占满布局视口的浮层**（`isViewportFilling`：宽在视口 97%~103%、高 ≥97%）= 背板/全屏容器 → **不补偿**，改为**锚定到可见客户区**：`left/top=0`、`width=clientWidth/z`、`height=clientHeight/z`（`!important`，原值存 `__zoomAnchorSaved__`）。该层盒=屏幕后，内容按主缩放重排进屏幕：字号与正文一致、完整可见可滚动。知乎评论弹窗（`div.css-zbtg51`，fixed、z-index 203）即此类。
+  - **宽度上限不能省**：只判下限会把"放大后比视口还宽"的定宽弹窗（688px 弹窗在 z=2.5 时 rect 宽 1720）误判成背板 → 不补偿、按主缩放渲染 → 字体特大 + 右侧被裁。这正是 1.10.1 及更早的病根。
+  - **其余 fixed 浮层**（小型弹层/媒体查看器）保留 `zoom: 1/z` 补偿（按 1× 渲染）。
+  - **禁止再引入 `tuneCover` 式"在全屏层里挑一个最大元素补 1/z"**：只补一部分会让同一弹窗出现"一半 1×、一半主缩放"的混排（实测知乎评论弹窗：正文 1.92×铺满、其余 0.52×，即"字体特大 + 显示不全"）。
+  - 每个元素判两次（插入时 + 600ms 稳定复检，覆盖入场动画/异步内容）后冻结结论；不可见元素（`isViewportFilling` 返回 null）先不判，等复检。
+  - 覆盖范围：初始化时对 body 做有上限的 DFS 全扫 + MutationObserver `{childList:true, subtree:true}`——**必须 subtree**，只看 body 直接子节点会漏掉 portal 容器里的弹窗；护栏 MAX_SCAN=400、`__zoomScanned__` 去重；另监听 `resize` 重算锚定。
+  - **禁止改回 `transform: scale`**——任何非 none 的 transform 会把 fixed 弹层钉在 body 左上角做参照。
+- 真机调试（改缩放/弹层时强烈建议，别靠猜 DOM 结构）：`_kZoomDebugLogs`（reader_page.dart）开启时判定经 ReaderChannel 上报，logcat 过滤 `zoomDebug`；`flutter build apk --release --target-platform android-arm64 --dart-define=WEBVIEW_DEBUG=true` 打开 WebView 远程调试（`_kWebViewDebug`），再 `adb forward tcp:9222 localabstract:webview_devtools_remote_<pidof com.mwebreader.app>` 用 CDP 的 `Runtime.evaluate`/`Page.captureScreenshot` 量真实弹层的 rect/font-size 并截图比对。
+- 缩放范围 0.3–5.0，按站点持久化
+- 电脑模式 = 桌面 UA + 每站点开关（StorageService）；弹层按主缩放/1× 混合渲染见上（不再"一律 1×"）
 - 设置页备份导出文件名前缀 `mwebreader_backup_<timestamp>.json`；导入后首页在从设置页返回时刷新收藏/历史/生词（home_page.dart 里 await push 后 reload）
 - 数据层：`lib/services/storage_service.dart` 封装 shared_preferences；本地词典走 jsmdict + 本地 loopback HTTP 服务
 - `android/app/src/main/kotlin/com/mwebreader/app/MainActivity.kt`；`android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java` 已入库，flutter build 会重新生成
