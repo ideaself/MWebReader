@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../models/history_item.dart';
 import '../services/storage_service.dart';
 import '../services/translation_service.dart';
+import '../services/zhihu_layout_script.dart';
 import '../widgets/dictionary_dialog.dart';
 import '../widgets/translation_dialog.dart';
 
@@ -400,6 +401,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 _currentUrl = url;
               });
             }
+            // 尽早注入知乎去左栏样式，避免先按侧栏占位布局再跳动
+            _injectZhihuFix(url);
           },
           onPageFinished: (url) async {
             await _injectJavaScript();
@@ -440,6 +443,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           onUrlChange: (change) {
             if (change.url != null) {
               _currentUrl = change.url!;
+              // 知乎 SPA 无刷新跳转不会走 onPageStarted，这里补触发重新扫描
+              _injectZhihuFix(change.url!);
             }
           },
         ),
@@ -485,7 +490,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     try {
       await _controller.runJavaScript(_jsInjection);
       await _controller.runJavaScript('window.__jumpEnabled__ = $_linkModeEnabled; window.__selectEnabled__ = $_selectEnabled;');
+      await _injectZhihuFix();
       await _injectStyles();
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  Future<void> _injectZhihuFix([String? url]) async {
+    final targetUrl = url ?? _currentUrl;
+    if (!isZhihuWebUrl(targetUrl)) return;
+    try {
+      await _controller.runJavaScript(kZhihuLayoutFixScript);
     } catch (e) {
       // ignore
     }

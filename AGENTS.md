@@ -37,6 +37,7 @@ Flutter Android-only app（MWebReader，包名 `m_web_reader` / `com.mwebreader.
 - 真机调试（改缩放/弹层时强烈建议，别靠猜 DOM 结构）：`_kZoomDebugLogs`（reader_page.dart）开启时判定经 ReaderChannel 上报，logcat 过滤 `zoomDebug`；`flutter build apk --release --target-platform android-arm64 --dart-define=WEBVIEW_DEBUG=true` 打开 WebView 远程调试（`_kWebViewDebug`），再 `adb forward tcp:9222 localabstract:webview_devtools_remote_<pidof com.mwebreader.app>` 用 CDP 的 `Runtime.evaluate`/`Page.captureScreenshot` 量真实弹层的 rect/font-size 并截图比对。
 - 缩放范围 0.3–5.0，按站点持久化
 - 电脑模式 = 桌面 UA + 每站点开关（StorageService）；弹层按主缩放/1× 混合渲染见上（不再"一律 1×"）
+- 知乎新版 TShape 左侧导航栏：去左栏与横向锁定在 `lib/services/zhihu_layout_script.dart`（`kZhihuLayoutFixScript`），仅在 `*.zhihu.com` 注入（`onPageStarted`/`onPageFinished`/`onUrlChange`）。正文列宽必须用 `document.documentElement.clientWidth / zoom`（可见客户区），不能用 `100vw` 或 `innerWidth`（后者是布局视口，远大于可见区）
 - 设置页备份导出文件名前缀 `mwebreader_backup_<timestamp>.json`；导入后首页在从设置页返回时刷新收藏/历史/生词（home_page.dart 里 await push 后 reload）
 - 数据层：`lib/services/storage_service.dart` 封装 shared_preferences；本地词典走 jsmdict + 本地 loopback HTTP 服务
 - `android/app/src/main/kotlin/com/mwebreader/app/MainActivity.kt`；`android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java` 已入库，flutter build 会重新生成
