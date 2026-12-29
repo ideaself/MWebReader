@@ -26,6 +26,8 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # 固定到本地验证过的 Flutter 版本；浮动的 stable 升级后要求 Gradle >= 9.3.1，与项目 Gradle 9.1.0 不兼容
+          flutter-version: '3.44.8'
           cache: true
 
       - name: Write signing config (if secrets present)
