@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'dart:async';
@@ -43,7 +44,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Completer<List<dynamic>>? _translateCompleter;
   DateTime? _readingStartTime;
   Timer? _statsTimer;
+  Timer? _cookieFlushTimer;
   bool _articleCounted = false;
+  static const MethodChannel _cookieChannel = MethodChannel('mwebreader/cookies');
   bool _desktopMode = false;
   double _zoomLevel = 1.0;
   // 弹层补偿判定调试日志（logcat 过滤 zoomDebug），验证用；稳定后可置 false
@@ -405,6 +408,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             _injectZhihuFix(url);
           },
           onPageFinished: (url) async {
+            // 登录跳转完成后 Cookie 可能还在内存里，立即并延迟多次落盘
+            _scheduleCookieFlush();
             await _injectJavaScript();
             // 最终兜底：部分站点在 onPageFinished 后异步渲染内容
             Future.delayed(const Duration(milliseconds: 2500), _injectStyles);
@@ -462,7 +467,27 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         _controller.setUserAgent(_desktopUserAgent);
       }
     } catch (_) {}
+    _cookieFlushTimer?.cancel();
+    _cookieFlushTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _flushWebCookies(),
+    );
     await _controller.loadRequest(Uri.parse(widget.url));
+  }
+
+  Future<void> _flushWebCookies() async {
+    try {
+      await _cookieChannel.invokeMethod<bool>('flush');
+    } catch (_) {
+      // 测试环境或无原生通道时忽略
+    }
+  }
+
+  void _scheduleCookieFlush() {
+    _flushWebCookies();
+    for (final delay in const [Duration(seconds: 2), Duration(seconds: 8)]) {
+      Future.delayed(delay, _flushWebCookies);
+    }
   }
 
   Future<void> _recordHistory() async {
@@ -902,6 +927,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _flushWebCookies();
       _flushReadingStats();
       _saveScrollPosition();
     }
@@ -910,7 +936,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cookieFlushTimer?.cancel();
     _statsTimer?.cancel();
+    _flushWebCookies();
     _flushReadingStats();
     _saveScrollPosition();
     super.dispose();

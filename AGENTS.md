@@ -40,6 +40,7 @@ Flutter Android-only app（MWebReader，包名 `m_web_reader` / `com.mwebreader.
 - 知乎新版 TShape 左侧导航栏：去左栏与横向锁定在 `lib/services/zhihu_layout_script.dart`（`kZhihuLayoutFixScript`），仅在 `*.zhihu.com` 注入（`onPageStarted`/`onPageFinished`/`onUrlChange`）。正文列宽必须用 `document.documentElement.clientWidth / zoom`（可见客户区），不能用 `100vw` 或 `innerWidth`（后者是布局视口，远大于可见区）
 - 设置页备份导出文件名前缀 `mwebreader_backup_<timestamp>.json`；导入后首页在从设置页返回时刷新收藏/历史/生词（home_page.dart 里 await push 后 reload）
 - 数据层：`lib/services/storage_service.dart` 封装 shared_preferences；本地词典走 jsmdict + 本地 loopback HTTP 服务
+- WebView Cookie 持久化：`webview_flutter_android` 原生层不暴露也不调用 `CookieManager.flush()`，App 退后台/被杀会丢未落盘的登录 Cookie。`MainActivity.kt` 通过 MethodChannel `mwebreader/cookies`（`flush`）并在 `onPause/onStop/onDestroy` 强制落盘；`reader_page.dart` 在 `onPageFinished`、生命周期暂停、dispose 及每 15s 定时调用。不要删这段，否则知乎等站点换包重装后会频繁掉登录
 - `android/app/src/main/kotlin/com/mwebreader/app/MainActivity.kt`；`android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java` 已入库，flutter build 会重新生成
 
 ## 命名约定
